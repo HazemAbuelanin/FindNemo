@@ -1,0 +1,115 @@
+# Data fixes applied while merging
+
+- **Areeb Technology**: link `https://areeb.technology` → `https://www.areebtechnology.com`
+- **BBI-Consultancy**: link `https://bbiconsultancy.com` → `https://bbi-consultancy.com`
+- **Future Group Translation**: link `https://www.future-group.com` → removed (domain no longer resolves)
+- **MediaTek Egypt**: link `https://careers.mediatek.com` → `https://www.mediatek.com`
+- **Microsoft Advanced Technology Lab in Cairo (ATLC)**: link `https://www.microsoft.com/en-us/research/lab/advanced-technology-lab-cairo/` → `https://www.microsoft.com/en-us/research/`
+- **VOIS (Vodafone Intelligent Solutions)**: link `https://vois.vodafone.com` → `https://careers.vodafone.com`
+- **MediaTek Egypt**: link `https://careers.mediatek.com` → `https://www.mediatek.com`
+- **Goodix Egypt**: link `https://goodix.com` → `https://www.goodix.com/en`
+- **GlobalTronics S.A.E.**: link `https://globaltronics.com.eg` → removed (domain no longer resolves)
+- **Robert Bosch Egypt / Bosch Rexroth**: link `https://bosch.com.eg` → `https://www.bosch-middleeast.com`
+- **SEITech Solutions**: link `https://seitechsolutions.com` → removed (domain no longer resolves)
+- **SEITech Solutions**: link `https://seitechsolutions.com` → removed (domain no longer resolves)
+- **LEONI Egypt**: link `https://leoni.com/en/career/` → `https://www.leoni.com`
+- **xAI**: job-board ID `greenhouse:xai` → removed (no public board found)
+- **Mistral AI**: job-board ID `lever:mistral` → removed (no public board found)
+- **Runway**: job-board ID `greenhouse:runwayml` → `ashby:runway-ml`
+- **Apptronik**: link `https://apptronik.com/careers` → `https://apptronik.com/`
+- **Wayve**: job-board ID `greenhouse:wayve` → `ashby:wayve`
+- **MediaTek**: link `https://careers.mediatek.com/` → `https://www.mediatek.com`
+- **Cerebras Systems**: job-board ID `greenhouse:cerebrassystems` → `ashby:cerebras`
+- **Fireworks AI**: job-board ID `ashby:fireworks-ai` → `ashby:fireworks`
+- **Nubank**: job-board ID `greenhouse:nubank` → `ashby:nubank`
+- **Nokia Bell Labs**: link `https://www.bell-labs.com/about/careers/` → `https://www.nokia.com/careers/`
+- **Appier**: link `https://www.appier.com/en/careers` → `https://www.appier.com`
+- **Amii (Alberta Machine Intelligence Institute)**: link `https://www.amii.ca/careers/` → `https://www.amii.ca/`
+- **Aurora Innovation**: link `https://aurora.tech/careers/dff3de6a-d620-46ce-88b6-347f433f370e` → `https://aurora.tech/careers`
+- **Saab (incl. Mythos AI)**: link `https://www.saab.com/career/job-opportunities/senior-c-robotics-software-engineer-onboard-systems` → `https://www.saab.com/career`
+- **X Square Robot**: link `http://x2robot.com/en/join` → `https://x2robot.com/en/join`
+- **MediaTek**: link `https://careers.mediatek.com/` → `https://www.mediatek.com`
+- **Enova Robotics**: link `http://enovarobotics.com/` → `https://enovarobotics.com/`
+- Merged duplicate: "Valeo Egypt" (Egypt AI/ML) + "Valeo Egypt (VIAS)" (Egypt Robotics)
+- Merged duplicate: "Siemens (DISW / EDA)" (Egypt AI/ML) + "Siemens EDA" (Egypt Robotics)
+- Merged duplicate: "Microsoft Egypt (ATLC / Dev Center)" (Egypt AI/ML) + "Microsoft Advanced Technology Lab in Cairo (ATLC)" (Egypt Robotics)
+- Merged duplicate: "Orange Innovation Egypt (& Orange Egypt)" (Egypt AI/ML) + "Orange Innovation Egypt" (Egypt Robotics)
+- Merged duplicate: "Intella" (Egypt AI/ML) + "Intella" (Egypt Robotics)
+- Merged duplicate: "RDI (Research & Dev. Int'l)" (Egypt AI/ML) + "RDI (Research & Development International)" (Egypt Robotics)
+- Merged duplicate: "Smart Eye AB (Egypt)" (Egypt AI/ML) + "Smart Eye / Affectiva Egypt" (Egypt Robotics)
+- Merged duplicate: "Brightskies" (Egypt AI/ML) + "Brightskies Inc." (Egypt Robotics)
+- Merged duplicate: "AvidBeam Technologies" (Egypt AI/ML) + "AvidBeam Technologies" (Egypt Robotics)
+- Merged duplicate: "WideBot AI" (Egypt AI/ML) + "WideBot AI" (Egypt Robotics)
+- Merged duplicate: "Synapse Analytics" (Egypt AI/ML) + "Synapse Analytics" (Egypt Robotics)
+- Merged duplicate: "DevisionX" (Egypt AI/ML) + "DevisionX" (Egypt Robotics)
+- Merged duplicate: "Luxoft Egypt" (Egypt AI/ML) + "Luxoft Egypt (DXC)" (Egypt Robotics)
+- Merged duplicate: "PaxeraHealth" (Egypt AI/ML) + "PaxeraHealth" (Egypt Robotics)
+- Merged duplicate: "EGROBOTS" (Egypt AI/ML) + "Egrobots" (Egypt Robotics)
+- Merged duplicate: "Luciq (formerly Instabug)" (Egypt AI/ML) + "Luciq (formerly Instabug)" (Egypt Robotics)
+- Merged duplicate: "Si-Ware Systems" (Egypt AI/ML) + "Si-Ware Systems" (Egypt Robotics)
+- Merged duplicate: "IBM Egypt" (Egypt AI/ML) + "IBM Egypt Client Innovation Centers" (Egypt Robotics)
+- Merged duplicate: "Dell Technologies Egypt (CoE)" (Egypt AI/ML) + "Dell Technologies Egypt CoE" (Egypt Robotics)
+- Merged duplicate: "NUREAB" (Egypt AI/ML) + "NUREAB" (Egypt Robotics)
+- Merged duplicate: "Leoni Egypt" (Egypt AI/ML) + "LEONI Egypt" (Egypt Robotics)
+- Merged duplicate: "GlobalFoundries (InfiniLink)" (Egypt AI/ML) + "GLOBALFOUNDRIES Egypt" (Egypt Robotics)
+- Merged duplicate: "Avelabs (Arrow Electronics)" (Egypt AI/ML) + "Avelabs" (Egypt Robotics)
+- Merged duplicate: "MediaTek Egypt" (Egypt AI/ML) + "MediaTek Egypt" (Egypt Robotics)
+- Merged duplicate: "Pearl Semiconductor" (Egypt AI/ML) + "Pearl Semiconductor" (Egypt Robotics)
+- Merged duplicate: "Raedbots" (Egypt AI/ML) + "Raedbots" (Egypt Robotics)
+- Merged duplicate: "pulse by solutions (Giza Systems)" (Egypt AI/ML) + "Pulse by Solutions (Giza Systems)" (Egypt Robotics)
+- Merged duplicate: "X-GEN" (Egypt AI/ML) + "X-GEN" (Egypt Robotics)
+- Merged duplicate: "Egyrobo / Infinity Robotics / EMTech" (Egypt AI/ML) + "Egyrobo for Robotic Systems S.A.E." (Egypt Robotics)
+- Merged duplicate: "Applied Innovation Center (AIC — MCIT)" (Egypt AI/ML) + "Applied Innovation Center (AIC — MCIT)" (Egypt Robotics)
+- Merged duplicate: "Electronics Research Institute (ERI)" (Egypt AI/ML) + "Electronics Research Institute (ERI)" (Egypt Robotics)
+- Merged duplicate: "Nile University — Center for Informatics Science (CIS)" (Egypt AI/ML) + "Nile University (SESC & BHSRL)" (Egypt Robotics)
+- Merged duplicate: "Cairo University (FCAI & Engineering)" (Egypt AI/ML) + "Cairo University (Faculty of Robotics & AI)" (Egypt Robotics)
+- Merged duplicate: "Ain Shams University (FCIS)" (Egypt AI/ML) + "Ain Shams University (ASU)" (Egypt Robotics)
+- Merged duplicate: "Mansoura University (FCI)" (Egypt AI/ML) + "Mansoura University & Mansoura Robotics Club" (Egypt Robotics)
+- Merged duplicate: "Alexandria University (AleQCG)" (Egypt AI/ML) + "Alexandria University" (Egypt Robotics)
+- Merged duplicate: "Egypt University of Informatics (EUI)" (Egypt AI/ML) + "Egypt University of Informatics (EUI)" (Egypt Robotics)
+- Merged duplicate: "American University in Cairo (AUC)" (Egypt AI/ML) + "American University in Cairo (AUC)" (Egypt Robotics)
+- Merged duplicate: "German University in Cairo (GUC)" (Egypt AI/ML) + "German University in Cairo (GUC)" (Egypt Robotics)
+- Merged duplicate: "Egypt-Japan Univ. of Science & Tech. (E-JUST)" (Egypt AI/ML) + "Egypt-Japan University of Science & Technology (E-JUST)" (Egypt Robotics)
+- Merged duplicate: "OpenAI" (Global AI/ML) + "OpenAI" (Global Robotics)
+- Merged duplicate: "Google DeepMind" (Global AI/ML) + "Google DeepMind (Alphabet)" (Global Robotics)
+- Merged duplicate: "Meta (FAIR / MSL)" (Global AI/ML) + "Meta" (Global Robotics)
+- Merged duplicate: "Physical Intelligence (π)" (Global AI/ML) + "Physical Intelligence (π)" (Global Robotics)
+- Merged duplicate: "Skild AI" (Global AI/ML) + "Skild AI" (Global Robotics)
+- Merged duplicate: "World Labs" (Global AI/ML) + "World Labs" (Global Robotics)
+- Merged duplicate: "Figure AI" (Global AI/ML) + "Figure AI" (Global Robotics)
+- Merged duplicate: "1X Technologies" (Global AI/ML) + "1X Technologies" (Global Robotics)
+- Merged duplicate: "Tesla" (Global AI/ML) + "Tesla" (Global Robotics)
+- Merged duplicate: "Boston Dynamics" (Global AI/ML) + "Boston Dynamics" (Global Robotics)
+- Merged duplicate: "Apptronik" (Global AI/ML) + "Apptronik" (Global Robotics)
+- Merged duplicate: "Agility Robotics" (Global AI/ML) + "Agility Robotics" (Global Robotics)
+- Merged duplicate: "NEURA Robotics" (Global AI/ML) + "NEURA Robotics" (Global Robotics)
+- Merged duplicate: "Agile Robots" (Global AI/ML) + "Agile Robots" (Global Robotics)
+- Merged duplicate: "Unitree Robotics" (Global AI/ML) + "Unitree Robotics" (Global Robotics)
+- Merged duplicate: "AgiBot (Zhiyuan)" (Global AI/ML) + "AgiBot (Zhiyuan Robotics)" (Global Robotics)
+- Merged duplicate: "Wayve" (Global AI/ML) + "Wayve" (Global Robotics)
+- Merged duplicate: "Waabi" (Global AI/ML) + "Waabi" (Global Robotics)
+- Merged duplicate: "Waymo" (Global AI/ML) + "Waymo (Alphabet)" (Global Robotics)
+- Merged duplicate: "Mobileye" (Global AI/ML) + "Mobileye (incl. Mentee Robotics)" (Global Robotics)
+- Merged duplicate: "Field AI" (Global AI/ML) + "Field AI" (Global Robotics)
+- Merged duplicate: "Generalist AI" (Global AI/ML) + "Generalist AI" (Global Robotics)
+- Merged duplicate: "ANYbotics" (Global AI/ML) + "ANYbotics" (Global Robotics)
+- Merged duplicate: "Intuitive Surgical" (Global AI/ML) + "Intuitive Surgical" (Global Robotics)
+- Merged duplicate: "NVIDIA" (Global AI/ML) + "NVIDIA" (Global Robotics)
+- Merged duplicate: "AMD (incl. Silo AI)" (Global AI/ML) + "AMD" (Global Robotics)
+- Merged duplicate: "MediaTek" (Global AI/ML) + "MediaTek" (Global Robotics)
+- Merged duplicate: "Qualcomm (incl. Edge Impulse)" (Global AI/ML) + "Qualcomm" (Global Robotics)
+- Merged duplicate: "Intel OpenVINO" (Global AI/ML) + "Intel" (Global Robotics)
+- Merged duplicate: "Axelera AI" (Global AI/ML) + "Axelera AI" (Global Robotics)
+- Merged duplicate: "STMicroelectronics" (Global AI/ML) + "STMicroelectronics" (Global Robotics)
+- Merged duplicate: "NXP Semiconductors" (Global AI/ML) + "NXP Semiconductors (incl. Kinara)" (Global Robotics)
+- Merged duplicate: "Infineon Technologies" (Global AI/ML) + "Infineon Technologies" (Global Robotics)
+- Merged duplicate: "ASML" (Global AI/ML) + "ASML" (Global Robotics)
+- Merged duplicate: "Helsing" (Global AI/ML) + "Helsing" (Global Robotics)
+- Merged duplicate: "Siemens AI Lab" (Global AI/ML) + "Siemens (incl. Siemens EDA)" (Global Robotics)
+- Merged duplicate: "Bosch BCAI" (Global AI/ML) + "Bosch (incl. Bosch Rexroth & Sensortec)" (Global Robotics)
+- Merged duplicate: "Valeo (Cairo AI Dev Center)" (Global AI/ML) + "Valeo" (Global Robotics)
+- Merged duplicate: "Woven by Toyota & TRI" (Global AI/ML) + "Woven by Toyota" (Global Robotics)
+- Merged duplicate: "NAVER & NAVER LABS Europe" (Global AI/ML) + "NAVER LABS (incl. Europe)" (Global Robotics)
+- Merged duplicate: "Technology Innovation Institute (TII)" (Global AI/ML) + "Technology Innovation Institute (TII)" (Global Robotics)
+- Job "Remote Machine Learning Engineer" at NoGood: posting is gone (HTTP 410) → marked Closed
+- ⚠ historical team for unknown company "World Food Programme (WFP)"

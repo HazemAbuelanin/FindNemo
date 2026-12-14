@@ -1,0 +1,17 @@
+[Unit]
+Description=find_nemo: local career database server + scraper
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__DIR__
+ExecStart=__NODE__ __DIR__/server.mjs
+Restart=on-failure
+RestartSec=30
+Nice=10
+# Optional: higher Jina rate limit with a free key
+# Environment=JINA_API_KEY=...
+
+[Install]
+WantedBy=default.target

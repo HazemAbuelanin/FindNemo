@@ -1,0 +1,9 @@
+// Inlines site/data.js and site/app.js into one self-contained offline file: Find_Nemo.html
+// It shows the built-in data only (no server). Usage, from the find_nemo folder: node tools/bundle.mjs
+import fs from 'node:fs';
+const html = fs.readFileSync('site/index.html', 'utf8');
+const inline = (file) => `<script>\n${fs.readFileSync(file, 'utf8').replace(/<\/(script)/gi, '<\\/$1')}\n</script>`;
+const out = html.replace('<script src="data.js"></script>', () => inline('site/data.js')).replace('<script src="app.js"></script>', () => inline('site/app.js'));
+if (out.includes('src="data.js"') || out.includes('src="app.js"')) throw new Error('script tags not found');
+fs.writeFileSync('Find_Nemo.html', out);
+console.log('wrote Find_Nemo.html', (out.length / 1024).toFixed(0) + ' KB');

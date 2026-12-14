@@ -1,0 +1,223 @@
+#!/usr/bin/env node
+// find_nemo server — serves the app on this laptop and keeps the data fresh while it runs.
+//   node server.mjs                 start the server + scheduler (http://localhost:8787)
+//   node server.mjs --run <task>    run one task now and exit (yc, wikidata, probe, jobs_ats, linkedin, signal, links)
+// Env: PORT (8787), HOST (127.0.0.1; use 0.0.0.0 to open it to your home network), JINA_API_KEY (optional, faster scraping)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { readJson, writeJson, nameKey, hostOf, now, SOCIAL_OR_AGGREGATOR } from './scraper/lib.mjs';
+import { runAtsJobs, runLinkedIn } from './scraper/jobs.mjs';
+import { runHiringSignal, runYC, runWikidata } from './scraper/discover.mjs';
+import { runAtsProbe, runLinkCheck } from './scraper/maintain.mjs';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const SITE = path.join(ROOT, 'site');
+const DATA = path.join(ROOT, 'data');
+const F = { live: path.join(DATA, 'live.json'), state: path.join(DATA, 'state.json'), store: path.join(DATA, 'store.json'), log: path.join(DATA, 'server.log') };
+const PORT = +process.env.PORT || 8787;
+const HOST = process.env.HOST || '127.0.0.1';
+const H = 3600e3;
+
+// ------------------------------------------------------------------ data
+const BASE = (() => { const t = fs.readFileSync(path.join(SITE, 'data.js'), 'utf8'); return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); })();
+const live = readJson(F.live, { updatedAt: null, jobs: [], discovered: [], patches: {}, stats: {} });
+const state = readJson(F.state, { runs: {}, seen: {}, probe: {}, linkFails: {}, signal: {} });
+const LOG = [];
+function log(msg) {
+  const line = `${new Date().toISOString().replace('T', ' ').slice(0, 19)}  ${msg}`;
+  LOG.push(line); if (LOG.length > 300) LOG.shift();
+  console.log(line);
+  try { if (fs.existsSync(F.log) && fs.statSync(F.log).size > 2e6) fs.renameSync(F.log, F.log + '.1'); fs.appendFileSync(F.log, line + '\n'); } catch { }
+}
+const personalStore = () => readJson(F.store, null);
+
+const SOURCE_RANK = { signal: 3, yc: 2, wikidata: 1 };
+const ctx = {
+  live, state, log,
+  getPatch: (id) => live.patches[id] || {},
+  patch(id, p) { live.patches[id] = { ...(live.patches[id] || {}), ...p }; },
+  allCompanies() {
+    const custom = (personalStore()?.custom || []).map((c) => ({ ...c, custom: true }));
+    return [...BASE.companies, ...live.discovered, ...custom].map((c) => (live.patches[c.id] ? { ...c, ...live.patches[c.id] } : c));
+  },
+  companyNameIndex() { const m = new Map(); for (const c of ctx.allCompanies()) for (const n of [c.name, ...(c.aliases || [])]) { const k = nameKey(n); if (k && !m.has(k)) m.set(k, c); } return m; },
+  knownIndex(exclude = () => false) {
+    const names = new Set(), hosts = new Set();
+    for (const c of ctx.allCompanies()) {
+      if (exclude(c)) continue;
+      // "Boston Consulting Group (BCG X)" is also known as "BCG X"
+      const paren = [...String(c.name || '').matchAll(/\(([^)]{2,40})\)/g)].map((m) => m[1]);
+      for (const n of [c.name, ...paren, ...(c.aliases || [])]) { const k = nameKey(n); if (k) names.add(k); }
+      const h = hostOf(c.website); if (h && !SOCIAL_OR_AGGREGATOR.test(h)) hosts.add(h);
+    }
+    return { names, hosts };
+  },
+  isKnown(c, idx) { return idx.names.has(nameKey(c.name)) || (hostOf(c.website) && idx.hosts.has(hostOf(c.website))); },
+  upsertDiscovered(c) {
+    const i = live.discovered.findIndex((d) => d.id === c.id);
+    if (i >= 0) { live.discovered[i] = { ...c, discovered: { ...c.discovered, at: live.discovered[i].discovered.at } }; return; }
+    if (ctx.isKnown(c, ctx.knownIndex())) return;
+    live.discovered.push(c);
+  },
+  // Replace all companies from one source, skipping anything already known from the base DB, the user, or a higher-priority source.
+  replaceDiscoveredSource(src, list) {
+    const prevAt = new Map(live.discovered.filter((d) => d.sources[0] === src).map((d) => [d.id, d.discovered.at]));
+    live.discovered = live.discovered.filter((d) => d.sources[0] !== src);
+    const idx = ctx.knownIndex((c) => c.sources?.[0] && SOURCE_RANK[c.sources[0]] < SOURCE_RANK[src]);
+    const kept = []; let skipped = 0;
+    for (const c of list) {
+      if (ctx.isKnown(c, idx)) { skipped++; continue; }
+      idx.names.add(nameKey(c.name)); const h = hostOf(c.website); if (h) idx.hosts.add(h);
+      if (prevAt.has(c.id)) c.discovered.at = prevAt.get(c.id);
+      kept.push(c);
+    }
+    // lower-priority sources lose companies that this source now covers
+    const mine = { names: new Set(kept.map((c) => nameKey(c.name))), hosts: new Set(kept.map((c) => hostOf(c.website)).filter(Boolean)) };
+    live.discovered = live.discovered.filter((d) => !(SOURCE_RANK[d.sources[0]] < SOURCE_RANK[src] && ctx.isKnown(d, mine)));
+    live.discovered.push(...kept);
+    return { kept: kept.length, new: kept.filter((c) => !prevAt.has(c.id)).length, skippedKnown: skipped };
+  },
+};
+
+// ------------------------------------------------------------------ tasks & scheduler
+const TASKS = [
+  { name: 'yc', label: 'Y Combinator companies', every: 24 * H, run: runYC },
+  { name: 'wikidata', label: 'Wikidata companies', every: 7 * 24 * H, run: runWikidata },
+  { name: 'probe', label: 'Find job boards for companies', every: 1 * H, run: runAtsProbe },
+  { name: 'jobs_ats', label: 'Live openings from job boards', every: 6 * H, run: runAtsJobs },
+  { name: 'linkedin', label: 'LinkedIn job searches', every: 12 * H, run: runLinkedIn, then: 'signal' },
+  { name: 'signal', label: 'New companies from hiring signals', every: 12 * H, run: runHiringSignal },
+  { name: 'links', label: 'Website & careers link check', every: 7 * 24 * H, run: runLinkCheck },
+];
+const queue = []; let running = null;
+function enqueue(name) { if (!queue.includes(name) && running !== name) queue.push(name); pump(); }
+function stats() {
+  const all = ctx.allCompanies(); const bySrc = {};
+  for (const d of live.discovered) bySrc[d.sources[0]] = (bySrc[d.sources[0]] || 0) + 1;
+  const week = Date.now() - 7 * 864e5;
+  return { companies: all.length, base: BASE.companies.length, discovered: live.discovered.length, discoveredBySource: bySrc, newCompaniesThisWeek: live.discovered.filter((d) => Date.parse(d.discovered.at) > week).length,
+    withJobBoard: all.filter((c) => c.ats).length, jobs: live.jobs.length, newJobsThisWeek: live.jobs.filter((j) => Date.parse(j.firstSeen) > week).length, deadLinks: Object.values(live.patches).filter((p) => p.linkHealth && Object.values(p.linkHealth).includes('dead')).length };
+}
+function save() { live.updatedAt = now(); live.stats = stats(); writeJson(F.live, live); writeJson(F.state, state); LIVE_CACHE = null; }
+async function pump() {
+  if (running || !queue.length) return;
+  const name = queue.shift(); const t = TASKS.find((x) => x.name === name);
+  running = name; const startedAt = now(); log(`▶ ${t.label}`);
+  try {
+    const result = await t.run(ctx);
+    state.runs[name] = { startedAt, finishedAt: now(), ok: true, result };
+    log(`✓ ${t.label}: ${JSON.stringify(result).slice(0, 400)}`);
+    if (t.then) enqueue(t.then);
+  } catch (e) {
+    state.runs[name] = { ...(state.runs[name] || {}), startedAt, finishedAt: now(), ok: false, error: e.message, lastOkAt: state.runs[name]?.ok ? state.runs[name].finishedAt : state.runs[name]?.lastOkAt };
+    log(`✕ ${t.label}: ${e.stack || e.message}`);
+  }
+  save(); running = null; snapshotToGit();
+  setTimeout(pump, 2000);
+}
+function due() {
+  for (const t of TASKS) {
+    const r = state.runs[t.name];
+    // failed runs retry after an hour instead of waiting a full interval
+    const wait = r && !r.ok ? Math.min(t.every, H) : t.every;
+    if (!r || Date.now() - Date.parse(r.finishedAt) > wait) enqueue(t.name);
+  }
+}
+// Once a day, commit the scraped data to the local git repo (history of how the database grows). Personal data is git-ignored.
+let lastSnapshot = state.lastSnapshot || '';
+function snapshotToGit() {
+  const day = now().slice(0, 10);
+  if (lastSnapshot === day || !fs.existsSync(path.join(ROOT, '.git'))) return;
+  lastSnapshot = state.lastSnapshot = day;
+  const s = live.stats;
+  execFile('git', ['add', 'data/live.json'], { cwd: ROOT }, (e) => {
+    if (e) return log('git add failed: ' + e.message);
+    execFile('git', ['commit', '-q', '-m', `data: ${day} — ${s.companies} companies (${s.discovered} discovered), ${s.jobs} live jobs`], { cwd: ROOT }, (e2, out, err) => log(e2 ? 'git snapshot skipped: ' + (err || e2.message).trim().split('\n')[0] : `git snapshot committed for ${day}`));
+  });
+}
+
+// ------------------------------------------------------------------ http
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.md': 'text/plain; charset=utf-8' };
+let LIVE_CACHE = null;
+const isLoopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+const isLocal = (req) => isLoopback(req) || process.env.ALLOW_LAN_WRITES === '1';
+function send(req, res, code, body, type = 'application/json') {
+  let buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  const headers = { 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' };
+  if (buf.length > 1024 && /gzip/.test(req.headers['accept-encoding'] || '') && /json|javascript|html|text/.test(type)) { buf = zlib.gzipSync(buf); headers['content-encoding'] = 'gzip'; }
+  res.writeHead(code, headers); res.end(buf);
+}
+function readBody(req, limit = 8e6) {
+  return new Promise((resolve, reject) => { let n = 0; const chunks = []; req.on('data', (c) => { n += c.length; if (n > limit) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); }); req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8'))); req.on('error', reject); });
+}
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://x');
+    const p = url.pathname;
+    if (p === '/api/live') {
+      if (!LIVE_CACHE) LIVE_CACHE = JSON.stringify({ server: true, ...live });
+      return send(req, res, 200, LIVE_CACHE);
+    }
+    if (p === '/api/status') {
+      return send(req, res, 200, { server: true, startedAt: STARTED, now: now(), running, queue, stats: live.stats, updatedAt: live.updatedAt,
+        tasks: TASKS.map((t) => { const r = state.runs[t.name]; return { name: t.name, label: t.label, everyHours: t.every / H, last: r || null, nextAt: r ? new Date(Date.parse(r.finishedAt) + (r.ok ? t.every : Math.min(t.every, H))).toISOString() : null, running: running === t.name, queued: queue.includes(t.name) }; }),
+        log: LOG.slice(-80) });
+    }
+    if (p.startsWith('/api/run/') && req.method === 'POST') {
+      if (!isLocal(req)) return send(req, res, 403, { error: 'Only allowed from this computer' });
+      const name = p.split('/').pop(); if (!TASKS.find((t) => t.name === name)) return send(req, res, 404, { error: 'unknown task' });
+      enqueue(name); return send(req, res, 202, { queued: name });
+    }
+    if (p === '/api/store') {
+      if (req.method === 'GET') {
+        const st = personalStore() || {};
+        // API keys never leave this computer, even in LAN mode
+        if (!isLoopback(req) && st.settings) st.settings = { ...st.settings, jinaKey: '', geminiKey: '', githubToken: '' };
+        return send(req, res, 200, st);
+      }
+      if (req.method === 'PUT') {
+        if (!isLocal(req)) return send(req, res, 403, { error: 'Only allowed from this computer' });
+        const body = JSON.parse(await readBody(req)); if (typeof body !== 'object' || !body) throw new Error('bad body');
+        writeJson(F.store, body); return send(req, res, 200, { ok: true, rev: body.rev });
+      }
+    }
+    if (p.startsWith('/api/')) return send(req, res, 404, { error: 'not found' });
+    // static files
+    const file = path.normalize(path.join(SITE, decodeURIComponent(p === '/' ? '/index.html' : p)));
+    if (!file.startsWith(SITE + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(req, res, 404, 'Not found', 'text/plain');
+    return send(req, res, 200, fs.readFileSync(file), TYPES[path.extname(file)] || 'application/octet-stream');
+  } catch (e) { log('http error ' + e.message); send(req, res, 500, { error: e.message }); }
+});
+
+// ------------------------------------------------------------------ main
+const STARTED = now();
+// One writer at a time: a `--run` process holds data/run.lock; the server waits for it, and `--run` hands the task to a running server.
+const LOCK = path.join(DATA, 'run.lock');
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const lockHolder = () => { try { const pid = +fs.readFileSync(LOCK, 'utf8'); return pid && pid !== process.pid && alive(pid) ? pid : 0; } catch { return 0; } };
+const reload = () => { Object.assign(live, readJson(F.live, live)); Object.assign(state, readJson(F.state, state)); LIVE_CACHE = null; };
+const runOnce = process.argv.indexOf('--run');
+if (runOnce > -1) {
+  const name = process.argv[runOnce + 1]; const t = TASKS.find((x) => x.name === name);
+  if (!t) { console.error('tasks: ' + TASKS.map((x) => x.name).join(', ')); process.exit(1); }
+  const viaServer = await fetch(`http://127.0.0.1:${PORT}/api/run/${name}`, { method: 'POST' }).then((r) => r.ok, () => false);
+  if (viaServer) { console.log(`The find_nemo server is running, so "${name}" was queued there. Watch it in the app (status pill) or the log.`); process.exit(0); }
+  if (lockHolder()) { console.error(`another --run (pid ${lockHolder()}) is using the data files; try again when it finishes`); process.exit(1); }
+  fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(LOCK, String(process.pid));
+  const unlock = () => { try { if (+fs.readFileSync(LOCK, 'utf8') === process.pid) fs.unlinkSync(LOCK); } catch { } };
+  const t0 = Date.now();
+  t.run(ctx).then((r) => { state.runs[name] = { startedAt: new Date(t0).toISOString(), finishedAt: now(), ok: true, result: r }; save(); unlock(); console.log(JSON.stringify(r, null, 1)); process.exit(0); })
+    .catch((e) => { unlock(); console.error(e); process.exit(1); });
+} else {
+  fs.mkdirSync(DATA, { recursive: true });
+  while (lockHolder()) { console.log(`waiting for --run (pid ${lockHolder()}) to finish…`); await new Promise((r) => setTimeout(r, 5000)); }
+  reload();
+  server.listen(PORT, HOST, () => log(`find_nemo is running → http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}  (${BASE.companies.length} base + ${live.discovered.length} discovered companies, ${live.jobs.length} live jobs)`));
+  setTimeout(due, 15000); setInterval(due, 60000);
+  const bye = () => { log('shutting down'); try { writeJson(F.live, live); writeJson(F.state, state); } catch { } process.exit(0); };
+  process.on('SIGTERM', bye); process.on('SIGINT', bye);
+}

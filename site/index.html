@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find Nemo</title>
+<meta name="description" content="AI/ML and Robotics career database for Egypt and worldwide: companies, jobs, live web discovery and an application tracker.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f5bd3'/%3E%3Ccircle cx='14' cy='14' r='7' fill='none' stroke='white' stroke-width='3'/%3E%3Cpath d='M19 19l6 6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f1f3f6; --surface-3: #e8ebf0;
+  --text: #16181d; --text-2: #4a505c; --text-3: #7a8190; --border: #dfe3ea; --border-strong: #c9cfd9;
+  --accent: #2f5bd3; --accent-2: #e9efff; --accent-text: #2449b0;
+  --good: #19794a; --good-bg: #e3f5ea; --warn: #9a5b00; --warn-bg: #fff2d9; --bad: #b42318; --bad-bg: #fde7e5;
+  --violet: #6a3fc2; --violet-bg: #f0e9ff; --teal: #0b7285; --teal-bg: #e0f5f8;
+  --mark: #ffe58f; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+  --shadow-lg: 0 12px 32px rgba(16,24,40,.18); --radius: 10px; --radius-sm: 6px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1115; --surface: #171a21; --surface-2: #1d2129; --surface-3: #262b35;
+    --text: #e8eaef; --text-2: #b3b9c6; --text-3: #8a91a0; --border: #2a303b; --border-strong: #3a4250;
+    --accent: #7c9bff; --accent-2: #1e2742; --accent-text: #a9bcff;
+    --good: #5fd49a; --good-bg: #12301f; --warn: #f3b950; --warn-bg: #3a2a0c; --bad: #ff8a80; --bad-bg: #3c1714;
+    --violet: #b79cff; --violet-bg: #2a2045; --teal: #5fd0e0; --teal-bg: #0f2f35;
+    --mark: #6b5800; --shadow: 0 1px 2px rgba(0,0,0,.4); --shadow-lg: 0 12px 32px rgba(0,0,0,.55);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1115; --surface: #171a21; --surface-2: #1d2129; --surface-3: #262b35;
+  --text: #e8eaef; --text-2: #b3b9c6; --text-3: #8a91a0; --border: #2a303b; --border-strong: #3a4250;
+  --accent: #7c9bff; --accent-2: #1e2742; --accent-text: #a9bcff;
+  --good: #5fd49a; --good-bg: #12301f; --warn: #f3b950; --warn-bg: #3a2a0c; --bad: #ff8a80; --bad-bg: #3c1714;
+  --violet: #b79cff; --violet-bg: #2a2045; --teal: #5fd0e0; --teal-bg: #0f2f35;
+  --mark: #6b5800; --shadow: 0 1px 2px rgba(0,0,0,.4); --shadow-lg: 0 12px 32px rgba(0,0,0,.55);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
+a { color: var(--accent-text); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button, input, select, textarea { font: inherit; color: inherit; }
+mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.muted { color: var(--text-3); }
+.small { font-size: 12.5px; }
+.hidden { display: none !important; }
+
+/* ---------- header ---------- */
+.topbar { position: sticky; top: 0; z-index: 30; background: var(--surface); border-bottom: 1px solid var(--border); }
+.topbar-inner { max-width: 1440px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 14px; align-items: center; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; white-space: nowrap; }
+#serverBtn { gap: 6px; padding: 0 10px; border-color: var(--border); }
+#serverTxt { color: var(--text-2); white-space: nowrap; }
+@media (max-width: 640px) { #serverTxt { display: none; } }
+.brand-logo { width: 28px; height: 28px; border-radius: 7px; background: var(--accent); display: grid; place-items: center; color: #fff; }
+.search-wrap { flex: 1; position: relative; max-width: 760px; }
+.search-wrap input { width: 100%; height: 40px; padding: 0 96px 0 38px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2); outline: none; }
+.search-wrap input:focus { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-2); }
+.search-wrap .icon { position: absolute; left: 13px; top: 11px; color: var(--text-3); pointer-events: none; }
+.search-wrap .kbd { position: absolute; right: 12px; top: 9px; display: flex; gap: 6px; align-items: center; }
+.kbd kbd { font: 11px/1 ui-monospace, monospace; padding: 3px 6px; border: 1px solid var(--border-strong); border-radius: 4px; color: var(--text-3); background: var(--surface); }
+.icon-btn { border: 1px solid transparent; background: transparent; border-radius: 8px; height: 36px; min-width: 36px; padding: 0 8px; cursor: pointer; color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.icon-btn:hover { background: var(--surface-2); border-color: var(--border); }
+.tabs { max-width: 1440px; margin: 0 auto; padding: 0 16px; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.tab { border: 0; background: none; padding: 9px 14px 10px; cursor: pointer; color: var(--text-2); border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; }
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent-text); border-bottom-color: var(--accent); }
+.tab .count:empty { display: none; }
+.tab .count { margin-left: 6px; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); }
+
+/* ---------- generic ---------- */
+.page { max-width: 1440px; margin: 0 auto; padding: 16px; }
+.btn { border: 1px solid var(--border-strong); background: var(--surface); padding: 7px 12px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--text); }
+.btn:hover { background: var(--surface-2); text-decoration: none; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.ghost { border-color: transparent; background: transparent; }
+.btn.ghost:hover { background: var(--surface-2); }
+.btn.danger { color: var(--bad); }
+.btn.sm { padding: 4px 9px; font-size: 12.5px; border-radius: 7px; }
+.input, .select, textarea.input { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 8px; padding: 7px 10px; outline: none; min-width: 0; }
+.input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
+.seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
+.seg button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; cursor: pointer; color: var(--text-2); white-space: nowrap; }
+.seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-weight: 600; }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; background: var(--surface-3); color: var(--text-2); }
+.pill.core { background: var(--good-bg); color: var(--good); }
+.pill.strong { background: var(--accent-2); color: var(--accent-text); }
+.pill.adjacent { background: var(--surface-3); color: var(--text-2); }
+.pill.hiring { background: var(--good-bg); color: var(--good); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+.pill.violet { background: var(--violet-bg); color: var(--violet); }
+.pill.teal { background: var(--teal-bg); color: var(--teal); }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.tag:hover { border-color: var(--accent); color: var(--accent-text); }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.empty { text-align: center; padding: 48px 16px; color: var(--text-2); }
+.empty h3 { margin: 0 0 6px; color: var(--text); }
+.spinner { width: 14px; height: 14px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; display: inline-block; animation: spin .8s linear infinite; vertical-align: -2px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.notice { padding: 10px 12px; border-radius: 8px; background: var(--accent-2); color: var(--accent-text); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.notice.warn { background: var(--warn-bg); color: var(--warn); }
+
+/* ---------- toolbar ---------- */
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.toolbar .grow { flex: 1; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--accent-2); color: var(--accent-text); font-size: 12.5px; }
+.chip button { border: 0; background: none; cursor: pointer; color: inherit; border-radius: 50%; width: 20px; height: 20px; display: grid; place-items: center; }
+.chip button:hover { background: rgba(127,127,127,.2); }
+
+/* ---------- companies layout ---------- */
+.layout { display: grid; grid-template-columns: 268px 1fr; gap: 18px; align-items: start; }
+.sidebar { position: sticky; top: 112px; max-height: calc(100vh - 128px); overflow-y: auto; overflow-x: hidden; padding-right: 8px; scrollbar-width: thin; min-width: 0; }
+.facet-opts, .facet { min-width: 0; }
+.facet { border-bottom: 1px solid var(--border); padding: 10px 2px; }
+.facet summary { cursor: pointer; font-weight: 600; font-size: 13px; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+.facet summary::-webkit-details-marker { display: none; }
+.facet summary .chev { transition: transform .15s; color: var(--text-3); }
+.facet[open] summary .chev { transform: rotate(90deg); }
+.facet .help { font-weight: 400; color: var(--text-3); font-size: 12px; margin: 4px 0 2px; }
+.facet-opts { margin-top: 6px; display: grid; gap: 1px; }
+.fopt { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.fopt:hover { background: var(--surface-2); }
+.fopt input { margin: 0; accent-color: var(--accent); }
+.fopt .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fopt .n { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; flex-shrink: 0; padding-right: 2px; }
+.fopt.zero { opacity: .45; }
+.more-btn { border: 0; background: none; color: var(--accent-text); cursor: pointer; padding: 4px 6px; font-size: 12.5px; }
+.results-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.results-head h2 { font-size: 15px; margin: 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.ccard { padding: 14px; display: flex; flex-direction: column; gap: 8px; cursor: pointer; transition: border-color .12s, transform .12s; position: relative; }
+.ccard:hover { border-color: var(--accent); }
+.ccard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ccard .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.ccard h3 { margin: 0; font-size: 15px; line-height: 1.3; }
+.ccard .meta { color: var(--text-3); font-size: 12.5px; }
+.ccard .sum { color: var(--text-2); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ccard .foot { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; padding-top: 4px; }
+.ccard .why { font-size: 12px; color: var(--text-3); }
+.scope-badges { display: flex; gap: 4px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-3); align-items: center; }
+.star { border: 0; background: none; cursor: pointer; font-size: 18px; line-height: 1; color: var(--text-3); padding: 2px; border-radius: 6px; }
+.star:hover { background: var(--surface-2); }
+.star.on { color: #e3a008; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+/* table */
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th { text-align: left; padding: 9px 10px; background: var(--surface-2); color: var(--text-2); font-weight: 600; position: sticky; top: 0; white-space: nowrap; cursor: pointer; user-select: none; border-bottom: 1px solid var(--border); }
+.tbl td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl tbody tr:hover { background: var(--surface-2); }
+.tbl .name-cell { font-weight: 600; cursor: pointer; color: var(--text); }
+.tbl .name-cell:hover { color: var(--accent-text); }
+
+/* ---------- drawer & modal ---------- */
+.overlay { position: fixed; inset: 0; background: rgba(10,12,16,.45); z-index: 50; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.overlay.open { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(680px, 100%); background: var(--surface); z-index: 60; transform: translateX(100%); transition: transform .2s; display: flex; flex-direction: column; box-shadow: var(--shadow-lg); }
+.drawer.open { transform: none; }
+.drawer-head { padding: 16px 18px 12px; border-bottom: 1px solid var(--border); }
+.drawer-head h2 { margin: 4px 0 2px; font-size: 20px; }
+.drawer-body { overflow: auto; padding: 16px 18px 40px; flex: 1; }
+.drawer section { margin-bottom: 20px; }
+.drawer h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.kv { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; font-size: 13.5px; }
+.kv dt { color: var(--text-3); }
+.kv dd { margin: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.track-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: grid; gap: 10px; }
+.track-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.track-box label { font-size: 12px; color: var(--text-3); display: grid; gap: 4px; }
+.profile { border-left: 3px solid var(--border-strong); padding: 2px 0 2px 12px; margin-bottom: 12px; }
+.profile .src { font-size: 12px; color: var(--text-3); }
+.note-item { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; }
+.note-item b { display: block; font-size: 12.5px; margin-bottom: 2px; }
+.modal { position: fixed; inset: 0; display: grid; place-items: center; z-index: 70; pointer-events: none; opacity: 0; transition: opacity .15s; padding: 16px; }
+.modal.open { pointer-events: auto; opacity: 1; }
+.modal-box { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow-lg); width: min(720px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; border: 1px solid var(--border); }
+.modal-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+.modal-head h3 { margin: 0; font-size: 16px; }
+.modal-body { padding: 16px 18px; overflow: auto; }
+.modal-foot { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-grid label { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); }
+.form-grid .full { grid-column: 1 / -1; }
+.toast-wrap { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 90; display: grid; gap: 8px; }
+.toast { background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 9px; box-shadow: var(--shadow-lg); font-size: 13.5px; animation: pop .18s ease-out; }
+@keyframes pop { from { transform: translateY(8px); opacity: 0; } }
+
+/* ---------- jobs ---------- */
+.panel { padding: 14px; margin-bottom: 14px; }
+.panel h3 { margin: 0 0 4px; font-size: 15px; }
+.live-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.inline-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.inline-form .input { flex: 1; min-width: 140px; }
+.progress { height: 6px; background: var(--surface-3); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+.progress > div { height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+.job-row { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; padding: 11px 12px; border-bottom: 1px solid var(--border); align-items: start; }
+.job-row:last-child { border-bottom: 0; }
+.job-row .t { font-weight: 600; }
+.job-row .sub { color: var(--text-3); font-size: 12.5px; display: flex; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
+.job-row .company-link { cursor: pointer; color: var(--text-2); }
+.job-row .company-link:hover { color: var(--accent-text); }
+
+/* ---------- discover ---------- */
+.discover-hero { padding: 18px; margin-bottom: 14px; }
+.discover-hero h2 { margin: 0 0 4px; font-size: 18px; }
+.src-toggles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.src-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border-strong); cursor: pointer; font-size: 12.5px; user-select: none; background: var(--surface); }
+.src-toggle input { accent-color: var(--accent); margin: 0; }
+.src-toggle .st { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
+.src-toggle .st.loading { background: var(--warn); animation: blink 1s infinite; }
+.src-toggle .st.ok { background: var(--good); }
+.src-toggle .st.err { background: var(--bad); }
+@keyframes blink { 50% { opacity: .3; } }
+.cand { padding: 14px; display: grid; gap: 8px; }
+.cand h3 { margin: 0; font-size: 16px; }
+.web-result { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.web-result:last-child { border-bottom: 0; }
+.web-result .u { color: var(--good); font-size: 12px; word-break: break-all; }
+.log { font: 12px/1.5 ui-monospace, monospace; background: var(--surface-2); border-radius: 8px; padding: 8px 10px; max-height: 160px; overflow: auto; color: var(--text-2); }
+
+/* ---------- tracker ---------- */
+.board { display: grid; grid-template-columns: repeat(6, minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+.col { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; min-height: 160px; }
+.col.drag-over { border-color: var(--accent); background: var(--accent-2); }
+.col-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px; margin-bottom: 8px; }
+.tcard { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; cursor: grab; font-size: 13px; }
+.tcard:active { cursor: grabbing; }
+.tcard .n { font-weight: 600; cursor: pointer; }
+.tcard .n:hover { color: var(--accent-text); }
+.tcard .f { font-size: 12px; color: var(--text-3); margin-top: 3px; }
+.tcard .f.overdue { color: var(--bad); font-weight: 600; }
+
+/* ---------- insights ---------- */
+.ins-nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.ins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+.bars { display: grid; gap: 6px; }
+.bar-row { display: grid; grid-template-columns: minmax(120px, 42%) 1fr 40px; gap: 8px; align-items: center; font-size: 12.5px; cursor: pointer; }
+.bar-row:hover .lbl { color: var(--accent-text); }
+.bar-row .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 10px; background: var(--surface-3); border-radius: 99px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--accent); border-radius: 99px; }
+.bar-row .v { text-align: right; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.stat-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.stat { padding: 12px 14px; }
+.stat .v { font-size: 24px; font-weight: 700; }
+.stat .l { color: var(--text-3); font-size: 12.5px; }
+.ref-card { padding: 14px; }
+.ref-card h3 { margin: 0 0 6px; font-size: 15px; }
+.ref-card p { margin: 4px 0; font-size: 13px; color: var(--text-2); }
+.ref-card .k { color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; margin-top: 8px; }
+
+/* ---------- responsive ---------- */
+.filters-btn { display: none; }
+@media (max-width: 980px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { position: fixed; inset: 0 auto 0 0; width: min(330px, 88vw); max-height: none; background: var(--surface); z-index: 65; padding: 14px; transform: translateX(-105%); transition: transform .2s; box-shadow: var(--shadow-lg); }
+  .sidebar.open { transform: none; }
+  .filters-btn { display: inline-flex; }
+  .live-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .topbar-inner { flex-wrap: wrap; gap: 8px; }
+  .search-wrap { order: 3; flex-basis: 100%; max-width: none; }
+  .search-wrap .kbd { display: none; }
+  .search-wrap input { padding-right: 14px; }
+  .brand .name { display: none; }
+  .form-grid, .track-row { grid-template-columns: 1fr; }
+  .kv { grid-template-columns: 1fr; gap: 0 0; }
+  .kv dt { margin-top: 6px; }
+  .grid { grid-template-columns: 1fr; }
+  .job-row { grid-template-columns: 24px 1fr; }
+  .job-row > :last-child { grid-column: 2; }
+  .sidebar { top: 0; }
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand"><div class="brand-logo" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 32 32"><circle cx="14" cy="14" r="8" fill="none" stroke="white" stroke-width="3.5"/><path d="M20 20l7 7" stroke="white" stroke-width="3.5" stroke-linecap="round"/></svg></div><span class="name">Find Nemo</span></div>
+    <div class="search-wrap">
+      <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <label for="q" class="sr-only">Search</label>
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search companies, skills, products, cities… e.g. ROS 2 Cairo, LLM visa, junior computer vision">
+      <div class="kbd"><button class="icon-btn" id="searchHelpBtn" title="Search tips" style="height:22px;min-width:22px;padding:0">?</button><kbd>/</kbd></div>
+    </div>
+    <button class="icon-btn" id="serverBtn" title="Server status"><span class="status-dot" id="serverDot" style="background:var(--text-3)"></span><span id="serverTxt" class="small">…</span></button>
+    <button class="icon-btn" id="themeBtn" title="Toggle light / dark theme" aria-label="Toggle theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    <button class="icon-btn" id="settingsBtn" title="Settings, API keys & backup" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="companies" role="tab">Companies <span class="count" id="cnt-companies"></span></button>
+    <button class="tab" data-tab="jobs" role="tab">Jobs <span class="count" id="cnt-jobs"></span></button>
+    <button class="tab" data-tab="discover" role="tab">Discover on the web</button>
+    <button class="tab" data-tab="tracker" role="tab">My tracker <span class="count" id="cnt-tracker"></span></button>
+    <button class="tab" data-tab="insights" role="tab">Insights &amp; guides</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ================= COMPANIES ================= -->
+  <section class="page" id="tab-companies">
+    <div class="toolbar">
+      <button class="btn filters-btn" id="openFilters">Filters <span class="pill" id="filterCountPill"></span></button>
+      <div class="seg" id="scopeSeg" title="Which database">
+        <button data-v="all" class="on">All</button><button data-v="egypt">🇪🇬 Egypt</button><button data-v="global">🌍 Global</button>
+      </div>
+      <div class="seg" id="fieldSeg" title="Which field">
+        <button data-v="all" class="on">All fields</button><button data-v="ai">AI / ML</button><button data-v="robotics">Robotics</button>
+      </div>
+      <div class="grow"></div>
+      <select class="select" id="sortSel" aria-label="Sort">
+        <option value="best">Sort: Best match</option>
+        <option value="name">Sort: Name A–Z</option>
+        <option value="hiring">Sort: Hiring signal</option>
+        <option value="tracked">Sort: My tracker first</option>
+      </select>
+      <div class="seg" id="viewSeg"><button data-v="cards" class="on" title="Cards">Cards</button><button data-v="table" title="Table">Table</button></div>
+      <button class="btn" id="addCompanyBtn">+ Add company</button>
+    </div>
+    <div class="layout">
+      <aside class="sidebar" id="sidebar" aria-label="Filters">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <strong>Filters</strong>
+          <span><button class="btn ghost sm" id="clearFilters">Clear all</button><button class="btn ghost sm filters-btn" id="closeFilters">Done</button></span>
+        </div>
+        <div id="facets"></div>
+      </aside>
+      <div>
+        <div class="chips" id="activeChips"></div>
+        <div class="results-head"><h2 id="resultTitle"></h2><span class="muted small" id="resultNote"></span></div>
+        <div id="webPrompt"></div>
+        <div id="companyResults"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= JOBS ================= -->
+  <section class="page hidden" id="tab-jobs">
+    <div class="live-grid">
+      <div class="card panel">
+        <h3>⚡ Live openings from company job boards</h3>
+        <div class="muted small" id="atsPanelText">Fetches current postings directly from the public Greenhouse, Ashby, Lever and SmartRecruiters boards of <b id="atsCount">0</b> companies in the database. No key needed.</div>
+        <div class="inline-form">
+          <button class="btn primary" id="loadAtsBtn">Load live openings</button>
+          <span class="muted small" id="atsStatus"></span>
+        </div>
+        <div class="progress hidden" id="atsProgress"><div></div></div>
+      </div>
+      <div class="card panel">
+        <h3>🔎 Search LinkedIn job posts live</h3>
+        <div class="muted small">Reads LinkedIn's public job search through the free Jina reader (no login). Great for Egypt, where few companies use job-board APIs.</div>
+        <form class="inline-form" id="liForm">
+          <input class="input" id="liKeywords" placeholder="Keywords, e.g. machine learning" value="machine learning">
+          <input class="input" id="liLocation" placeholder="Location" value="Egypt" list="locList" style="max-width:150px">
+          <datalist id="locList"><option value="Egypt"><option value="Cairo, Egypt"><option value="Worldwide"><option value="Remote"><option value="United Arab Emirates"><option value="Saudi Arabia"><option value="Germany"><option value="United Kingdom"><option value="United States"></datalist>
+          <button class="btn primary" type="submit" id="liBtn">Search</button>
+        </form>
+        <div class="muted small" id="liStatus" style="margin-top:6px"></div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <input class="input" id="jobQ" placeholder="Filter jobs: title, company, skill, city…" style="flex:1;min-width:200px">
+      <select class="select" id="jobSource"><option value="">All sources</option><option value="curated">Curated (verified Dec 2026)</option><option value="ats">Company job boards (live)</option><option value="linkedin">LinkedIn (live)</option></select>
+      <select class="select" id="jobScope"><option value="">Egypt + Global</option><option value="egypt">Egypt</option><option value="global">Global</option></select>
+      <select class="select" id="jobLevel"><option value="">Any level</option><option>Intern</option><option>Entry / new grad</option><option>Mid</option><option>Senior</option><option>Staff / principal</option></select>
+      <label class="fopt" title="Only AI / ML / robotics / embedded-type titles"><input type="checkbox" id="jobRelevant" checked> AI/robotics roles only</label>
+      <label class="fopt"><input type="checkbox" id="jobOpen" checked> Hide closed</label>
+      <label class="fopt" title="First seen by your server in the last 7 days"><input type="checkbox" id="jobNew"> New this week</label>
+    </div>
+    <div class="muted small" style="margin:-4px 0 8px" id="jobCountNote"></div>
+    <div class="card" id="jobList"></div>
+    <div class="card panel" style="margin-top:14px">
+      <h3>Search other job sites</h3>
+      <div class="muted small">Opens the search on each site in a new tab, using the keywords and location above.</div>
+      <div class="actions" style="margin-top:10px" id="jobSiteLinks"></div>
+    </div>
+  </section>
+
+  <!-- ================= DISCOVER ================= -->
+  <section class="page hidden" id="tab-discover">
+    <div class="card discover-hero">
+      <h2>Find companies that aren't in the database yet</h2>
+      <div class="muted">Type a company name, paste a website, or describe what you want (e.g. <i>humanoid robotics startup Egypt</i>). Sources are queried live and combined into candidates you can review and add.</div>
+      <form class="inline-form" id="discoverForm">
+        <input class="input" id="dq" placeholder="Company name, website URL, or topic…" style="font-size:15px;padding:10px 12px">
+        <button class="btn primary" id="discoverBtn" type="submit">Search the web</button>
+      </form>
+      <div class="src-toggles" id="srcToggles"></div>
+    </div>
+    <div id="discFeed"></div>
+    <div id="discoverOut"></div>
+  </section>
+
+  <!-- ================= TRACKER ================= -->
+  <section class="page hidden" id="tab-tracker">
+    <div class="toolbar">
+      <div><h2 style="margin:0;font-size:17px">My application tracker</h2><div class="muted small">Drag cards between columns, or set the status from any company page. Everything is saved in this browser only — use Export to back it up.</div></div>
+      <div class="grow"></div>
+      <button class="btn" id="exportTrackerCsv">Export CSV</button>
+      <button class="btn" id="exportBackup">Export backup (JSON)</button>
+    </div>
+    <div id="followups"></div>
+    <div class="board" id="board"></div>
+    <h3 style="margin:22px 0 8px;font-size:15px">Saved jobs</h3>
+    <div class="card" id="savedJobs"></div>
+  </section>
+
+  <!-- ================= INSIGHTS ================= -->
+  <section class="page hidden" id="tab-insights">
+    <div class="ins-nav" id="insNav"></div>
+    <div id="insOut"></div>
+  </section>
+</main>
+
+<!-- drawer -->
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer" aria-label="Company details" role="dialog" aria-modal="true">
+  <div class="drawer-head" id="drawerHead"></div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<!-- generic modal -->
+<div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="modalTitle"></h3><button class="icon-btn" data-close-modal aria-label="Close">✕</button></div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+<div class="toast-wrap" id="toasts" aria-live="polite"></div>
+<input type="file" id="importFile" accept=".json,application/json" class="hidden">
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# personal / runtime files: never committed
+data/store.json
+data/state.json
+data/server.log*
+data/*.tmp
+*.tmp
+node_modules/
+Find_Nemo.html
+tools/raw_sources.json
+data/run.lock
