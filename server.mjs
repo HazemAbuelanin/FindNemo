@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // find_nemo server — serves the app on this laptop and keeps the data fresh while it runs.
 //   node server.mjs                 start the server + scheduler (http://localhost:8787)
-//   node server.mjs --run <task>    run one task now and exit (yc, wikidata, probe, jobs_ats, linkedin, signal, links)
+//   node server.mjs --run <task>    run one task now and exit (yc, wikidata, probe, jobs_ats, linkedin, signal, links, match, describe)
 // Env: PORT (8787), HOST (127.0.0.1; use 0.0.0.0 to open it to your home network), JINA_API_KEY (optional, faster scraping)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -13,11 +13,13 @@ import { readJson, writeJson, nameKey, hostOf, now, SOCIAL_OR_AGGREGATOR } from 
 import { runAtsJobs, runLinkedIn } from './scraper/jobs.mjs';
 import { runHiringSignal, runYC, runWikidata } from './scraper/discover.mjs';
 import { runAtsProbe, runLinkCheck } from './scraper/maintain.mjs';
+import { runMatch, runDescribe, EMPTY_SAVED, profileKey } from './scraper/saved.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const SITE = path.join(ROOT, 'site');
 const DATA = path.join(ROOT, 'data');
-const F = { live: path.join(DATA, 'live.json'), state: path.join(DATA, 'state.json'), store: path.join(DATA, 'store.json'), log: path.join(DATA, 'server.log') };
+const F = { live: path.join(DATA, 'live.json'), state: path.join(DATA, 'state.json'), store: path.join(DATA, 'store.json'), log: path.join(DATA, 'server.log'),
+  archive: path.join(DATA, 'jobs_archive.json'), saved: path.join(DATA, 'saved.json'), backups: path.join(DATA, 'backups') };
 const PORT = +process.env.PORT || 8787;
 const HOST = process.env.HOST || '127.0.0.1';
 const H = 3600e3;
@@ -26,6 +28,14 @@ const H = 3600e3;
 const BASE = (() => { const t = fs.readFileSync(path.join(SITE, 'data.js'), 'utf8'); return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); })();
 const live = readJson(F.live, { updatedAt: null, jobs: [], discovered: [], patches: {}, stats: {} });
 const state = readJson(F.state, { runs: {}, seen: {}, probe: {}, linkFails: {}, signal: {} });
+// every posting ever seen (never deleted) + your auto-saved matches
+const archive = readJson(F.archive, { updatedAt: null, jobs: {} });
+const saved = { ...EMPTY_SAVED(), ...readJson(F.saved, {}) };
+function seedArchive() { // first start: put the jobs we already have into the archive
+  if (Object.keys(archive.jobs).length) return;
+  for (const j of live.jobs) archive.jobs[j.key] = { ...j, status: 'Open' };
+}
+seedArchive();
 const LOG = [];
 function log(msg) {
   const line = `${new Date().toISOString().replace('T', ' ').slice(0, 19)}  ${msg}`;
@@ -37,7 +47,8 @@ const personalStore = () => readJson(F.store, null);
 
 const SOURCE_RANK = { signal: 3, yc: 2, wikidata: 1 };
 const ctx = {
-  live, state, log,
+  live, state, log, archive, saved,
+  store: () => personalStore(),
   getPatch: (id) => live.patches[id] || {},
   patch(id, p) { live.patches[id] = { ...(live.patches[id] || {}), ...p }; },
   allCompanies() {
@@ -92,7 +103,11 @@ const TASKS = [
   { name: 'linkedin', label: 'LinkedIn job searches', every: 12 * H, run: runLinkedIn, then: 'signal' },
   { name: 'signal', label: 'New companies from hiring signals', every: 12 * H, run: runHiringSignal },
   { name: 'links', label: 'Website & careers link check', every: 7 * 24 * H, run: runLinkCheck },
+  { name: 'match', label: 'Auto-save matches for my profile', every: 6 * H, run: runMatch },
+  { name: 'describe', label: 'Keep full text of saved jobs', every: 1 * H, run: runDescribe },
 ];
+// after anything that can bring new companies or jobs, re-run the matcher right away
+const MATCH_AFTER = new Set(['yc', 'wikidata', 'jobs_ats', 'linkedin', 'signal']);
 const queue = []; let running = null;
 function enqueue(name) { if (!queue.includes(name) && running !== name) queue.push(name); pump(); }
 function stats() {
@@ -100,9 +115,26 @@ function stats() {
   for (const d of live.discovered) bySrc[d.sources[0]] = (bySrc[d.sources[0]] || 0) + 1;
   const week = Date.now() - 7 * 864e5;
   return { companies: all.length, base: BASE.companies.length, discovered: live.discovered.length, discoveredBySource: bySrc, newCompaniesThisWeek: live.discovered.filter((d) => Date.parse(d.discovered.at) > week).length,
-    withJobBoard: all.filter((c) => c.ats).length, jobs: live.jobs.length, newJobsThisWeek: live.jobs.filter((j) => Date.parse(j.firstSeen) > week).length, deadLinks: Object.values(live.patches).filter((p) => p.linkHealth && Object.values(p.linkHealth).includes('dead')).length };
+    withJobBoard: all.filter((c) => c.ats).length, jobs: live.jobs.length, archivedJobs: Object.keys(archive.jobs).length,
+    savedJobs: Object.keys(saved.jobs).length, savedCompanies: Object.keys(saved.companies).length, newJobsThisWeek: live.jobs.filter((j) => Date.parse(j.firstSeen) > week).length, deadLinks: Object.values(live.patches).filter((p) => p.linkHealth && Object.values(p.linkHealth).includes('dead')).length };
 }
-function save() { live.updatedAt = now(); live.stats = stats(); writeJson(F.live, live); writeJson(F.state, state); LIVE_CACHE = null; }
+function save() {
+  live.updatedAt = now(); live.stats = stats();
+  writeJson(F.live, live); writeJson(F.state, state); writeJson(F.archive, archive); writeJson(F.saved, saved);
+  LIVE_CACHE = ARCH_CACHE = null; backup();
+}
+// Daily compressed backup of everything personal and the archive (keeps the last 30 days)
+function backup() {
+  const day = now().slice(0, 10); const file = path.join(F.backups, `find_nemo-${day}.json.gz`);
+  if (fs.existsSync(file)) return;
+  try {
+    fs.mkdirSync(F.backups, { recursive: true });
+    fs.writeFileSync(file, zlib.gzipSync(JSON.stringify({ at: now(), store: personalStore(), saved, archive })));
+    const old = fs.readdirSync(F.backups).filter((f) => f.startsWith('find_nemo-')).sort().slice(0, -30);
+    for (const f of old) fs.unlinkSync(path.join(F.backups, f));
+    log(`backup written: data/backups/find_nemo-${day}.json.gz`);
+  } catch (e) { log('backup failed: ' + e.message); }
+}
 async function pump() {
   if (running || !queue.length) return;
   const name = queue.shift(); const t = TASKS.find((x) => x.name === name);
@@ -112,6 +144,10 @@ async function pump() {
     state.runs[name] = { startedAt, finishedAt: now(), ok: true, result };
     log(`✓ ${t.label}: ${JSON.stringify(result).slice(0, 400)}`);
     if (t.then) enqueue(t.then);
+    if (MATCH_AFTER.has(name)) {
+      try { const m = await runMatch(ctx); state.runs.match = { startedAt, finishedAt: now(), ok: true, result: m }; if (m.newJobs) enqueue('describe'); }
+      catch (e) { log('✕ match: ' + e.message); }
+    } else if (name === 'match' && result.newJobs) enqueue('describe');
   } catch (e) {
     state.runs[name] = { ...(state.runs[name] || {}), startedAt, finishedAt: now(), ok: false, error: e.message, lastOkAt: state.runs[name]?.ok ? state.runs[name].finishedAt : state.runs[name]?.lastOkAt };
     log(`✕ ${t.label}: ${e.stack || e.message}`);
@@ -134,7 +170,7 @@ function snapshotToGit() {
   if (lastSnapshot === day || !fs.existsSync(path.join(ROOT, '.git'))) return;
   lastSnapshot = state.lastSnapshot = day;
   const s = live.stats;
-  execFile('git', ['add', 'data/live.json'], { cwd: ROOT }, (e) => {
+  execFile('git', ['add', 'data/live.json', 'data/jobs_archive.json'], { cwd: ROOT }, (e) => {
     if (e) return log('git add failed: ' + e.message);
     execFile('git', ['commit', '-q', '-m', `data: ${day} — ${s.companies} companies (${s.discovered} discovered), ${s.jobs} live jobs`], { cwd: ROOT }, (e2, out, err) => log(e2 ? 'git snapshot skipped: ' + (err || e2.message).trim().split('\n')[0] : `git snapshot committed for ${day}`));
   });
@@ -142,7 +178,7 @@ function snapshotToGit() {
 
 // ------------------------------------------------------------------ http
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.md': 'text/plain; charset=utf-8' };
-let LIVE_CACHE = null;
+let LIVE_CACHE = null, ARCH_CACHE = null;
 const isLoopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 const isLocal = (req) => isLoopback(req) || process.env.ALLOW_LAN_WRITES === '1';
 function send(req, res, code, body, type = 'application/json') {
@@ -167,6 +203,19 @@ const server = http.createServer(async (req, res) => {
         tasks: TASKS.map((t) => { const r = state.runs[t.name]; return { name: t.name, label: t.label, everyHours: t.every / H, last: r || null, nextAt: r ? new Date(Date.parse(r.finishedAt) + (r.ok ? t.every : Math.min(t.every, H))).toISOString() : null, running: running === t.name, queued: queue.includes(t.name) }; }),
         log: LOG.slice(-80) });
     }
+    if (p === '/api/archive') {
+      if (!ARCH_CACHE) ARCH_CACHE = JSON.stringify(archive);
+      return send(req, res, 200, ARCH_CACHE);
+    }
+    if (p === '/api/saved' && req.method === 'GET') return send(req, res, 200, saved);
+    if (p === '/api/saved/dismiss' && req.method === 'POST') {
+      if (!isLocal(req)) return send(req, res, 403, { error: 'Only allowed from this computer' });
+      const { type, id, undo } = JSON.parse(await readBody(req, 1e4));
+      const bucket = type === 'company' ? 'companies' : type === 'job' ? 'jobs' : null; if (!bucket || !id) throw new Error('bad request');
+      if (undo) { const d = saved.dismissed[bucket][id]; delete saved.dismissed[bucket][id]; if (d?.item) saved[bucket][id] = d.item; }
+      else { saved.dismissed[bucket][id] = { at: now(), item: saved[bucket][id] }; delete saved[bucket][id]; }
+      writeJson(F.saved, saved); return send(req, res, 200, { ok: true });
+    }
     if (p.startsWith('/api/run/') && req.method === 'POST') {
       if (!isLocal(req)) return send(req, res, 403, { error: 'Only allowed from this computer' });
       const name = p.split('/').pop(); if (!TASKS.find((t) => t.name === name)) return send(req, res, 404, { error: 'unknown task' });
@@ -182,7 +231,13 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'PUT') {
         if (!isLocal(req)) return send(req, res, 403, { error: 'Only allowed from this computer' });
         const body = JSON.parse(await readBody(req)); if (typeof body !== 'object' || !body) throw new Error('bad body');
-        writeJson(F.store, body); return send(req, res, 200, { ok: true, rev: body.rev });
+        const prev = personalStore() || {};
+        writeJson(F.store, body);
+        // a new profile or newly starred jobs → match / fetch posting text now
+        const starredNew = Object.keys(body.savedJobs || {}).some((k) => !saved.jobs[k]);
+        if (profileKey(body.profile) !== profileKey(prev.profile) || starredNew || Object.keys(body.savedJobs || {}).length !== Object.keys(prev.savedJobs || {}).length) enqueue('match');
+        if (starredNew) enqueue('describe');
+        return send(req, res, 200, { ok: true, rev: body.rev });
       }
     }
     if (p.startsWith('/api/')) return send(req, res, 404, { error: 'not found' });
@@ -199,7 +254,7 @@ const STARTED = now();
 const LOCK = path.join(DATA, 'run.lock');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const lockHolder = () => { try { const pid = +fs.readFileSync(LOCK, 'utf8'); return pid && pid !== process.pid && alive(pid) ? pid : 0; } catch { return 0; } };
-const reload = () => { Object.assign(live, readJson(F.live, live)); Object.assign(state, readJson(F.state, state)); LIVE_CACHE = null; };
+const reload = () => { Object.assign(live, readJson(F.live, live)); Object.assign(state, readJson(F.state, state)); Object.assign(archive, readJson(F.archive, archive)); Object.assign(saved, readJson(F.saved, saved)); seedArchive(); LIVE_CACHE = ARCH_CACHE = null; };
 const runOnce = process.argv.indexOf('--run');
 if (runOnce > -1) {
   const name = process.argv[runOnce + 1]; const t = TASKS.find((x) => x.name === name);
@@ -218,6 +273,6 @@ if (runOnce > -1) {
   reload();
   server.listen(PORT, HOST, () => log(`find_nemo is running → http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}  (${BASE.companies.length} base + ${live.discovered.length} discovered companies, ${live.jobs.length} live jobs)`));
   setTimeout(due, 15000); setInterval(due, 60000);
-  const bye = () => { log('shutting down'); try { writeJson(F.live, live); writeJson(F.state, state); } catch { } process.exit(0); };
+  const bye = () => { log('shutting down'); try { writeJson(F.live, live); writeJson(F.state, state); writeJson(F.archive, archive); writeJson(F.saved, saved); } catch { } process.exit(0); };
   process.on('SIGTERM', bye); process.on('SIGINT', bye);
 }

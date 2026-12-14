@@ -8,3 +8,5 @@ node_modules/
 Find_Nemo.html
 tools/raw_sources.json
 data/run.lock
+data/saved.json
+data/backups/

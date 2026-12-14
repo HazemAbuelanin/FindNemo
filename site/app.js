@@ -26,9 +26,10 @@ const ago = (iso) => {
   return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 30 ? `${d} days ago` : d < 365 ? `${Math.floor(d / 30)} mo ago` : `${Math.floor(d / 365)} yr ago`;
 };
 
-function toast(msg) {
+function toast(msg, action) {
   const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg;
-  $('#toasts').appendChild(el); setTimeout(() => el.remove(), 3200);
+  if (action) { const b = document.createElement('button'); b.className = 'btn sm'; b.style.marginLeft = '10px'; b.textContent = action.label; b.onclick = () => { el.remove(); action.fn(); }; el.appendChild(b); }
+  $('#toasts').appendChild(el); setTimeout(() => el.remove(), action ? 6000 : 3200);
 }
 
 /* ======================================================================
@@ -53,6 +54,26 @@ function saveStore() {
 }
 /* ---------- find_nemo server (when the page is served by server.mjs) ---------- */
 let SERVER = null; // { updatedAt, jobs, discovered, patches, stats }
+let SAVED = null;   // server: { companies, jobs, dismissed } — auto-saved matches + posting text (data/saved.json)
+let ARCHIVE = null; // server: every posting ever seen (data/jobs_archive.json), loaded on demand
+const NM = window.NemoMatch;
+const PROFILE = () => ({ ...NM.DEFAULT_PROFILE, ...(S.profile || {}) });
+const HAS_PROFILE = () => NM.hasProfile(S.profile);
+let JOB_SCORES = new Map();
+function jobMatch(j) {
+  if (!HAS_PROFILE()) return null;
+  if (!JOB_SCORES.has(j.key)) JOB_SCORES.set(j.key, NM.scoreJob(j, PROFILE(), j.companyId && BY_ID.get(j.companyId), FOCUS_RULES));
+  return JOB_SCORES.get(j.key);
+}
+const matchPill = (m, min) => (m && m.score >= min ? `<span class="pill match" title="Matches your profile: ${esc(m.reasons.join(', '))}">${m.score}% match</span>` : '');
+async function loadSaved() {
+  if (!SERVER) return;
+  try { SAVED = await (await fetch('/api/saved', { cache: 'no-store' })).json(); } catch { }
+}
+async function dismissSaved(type, id, undo = false) {
+  await fetch('/api/saved/dismiss', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type, id, undo }) });
+  await loadSaved();
+}
 const pushStore = debounce(() => {
   fetch('/api/store', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(S) })
     .then((r) => { if (!r.ok) throw new Error(); }).catch(() => toast('Could not save to the server; kept in this browser.'));
@@ -66,12 +87,14 @@ async function connectServer() {
     if (st && st.rev && (!S.rev || st.rev > S.rev)) { S = { ...S, ...st, settings: { ...DEFAULT_SETTINGS, ...(st.settings || {}) } }; try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch { } }
     else if (S.rev) pushStore();
   } catch { }
+  await loadSaved();
   return true;
 }
 async function refreshFromServer() {
   try {
     const d = await (await fetch('/api/live', { cache: 'no-store' })).json();
-    if (d.updatedAt && d.updatedAt !== SERVER?.updatedAt) { SERVER = d; rebuildCompanies(); _nameIdx = null; refreshAll(); renderServerPill(); return true; }
+    const before = SAVED?.lastMatchAt; await loadSaved();
+    if ((d.updatedAt && d.updatedAt !== SERVER?.updatedAt) || SAVED?.lastMatchAt !== before) { SERVER = d; ARCHIVE = null; rebuildCompanies(); _nameIdx = null; refreshAll(); renderServerPill(); return true; }
   } catch { renderServerPill(true); }
   return false;
 }
@@ -154,7 +177,13 @@ function rebuildCompanies() {
   const base = D.companies.filter((c) => !S.hidden[c.id]).map(prep);
   const disc = (SERVER?.discovered || []).filter((c) => !S.hidden[c.id]).map((c) => prep({ ...BLANK, ...c }));
   const custom = S.custom.map((c) => ({ ...BLANK, ...c, custom: true }));
-  COMPANIES = [...custom, ...base, ...disc];
+  // auto-saved companies stay even if their source later drops them
+  const have = new Set([...base, ...disc, ...custom].map((c) => c.id));
+  const kept = Object.values(SAVED?.companies || {}).filter((x) => x.snapshot && !have.has(x.id) && !S.hidden[x.id]).map((x) => prep({ ...BLANK, ...x.snapshot, archived: true }));
+  COMPANIES = [...custom, ...base, ...disc, ...kept];
+  const prof = HAS_PROFILE() ? PROFILE() : null;
+  COMPANIES.forEach((c) => { c._m = prof ? NM.scoreCompany(c, prof) : null; });
+  JOB_SCORES = new Map();
   BY_ID = new Map(COMPANIES.map((c) => [c.id, c]));
   COMPANIES.forEach((c) => { c._doc = buildDoc(c); });
   VOCAB = null;
@@ -319,10 +348,12 @@ const flagsOf = (c) => {
   if ((c.fields || []).length > 1) out.push('In both AI & robotics DBs');
   if (c.discovered && Date.parse(c.discovered.at) > Date.now() - 7 * 864e5) out.push('New this week');
   if (c.linkHealth && Object.values(c.linkHealth).includes('dead')) out.push('Link may be dead');
+  if (c._m && c._m.score >= PROFILE().minCompany) out.push('Matches my profile');
+  if (SAVED?.companies[c.id]) out.push('Auto-saved for me');
   return out;
 };
 const FACETS = [
-  { k: 'flags', label: 'Quick filters', get: flagsOf, mode: 'and', open: true, order: ['Junior / intern friendly', 'Has live job board', 'Sponsors visas', 'Known team, no public posts', 'Starred', 'In my tracker', 'Added by me', 'New this week', 'In both AI & robotics DBs', 'Link may be dead'] },
+  { k: 'flags', label: 'Quick filters', get: flagsOf, mode: 'and', open: true, order: ['Matches my profile', 'Auto-saved for me', 'Junior / intern friendly', 'Has live job board', 'Sponsors visas', 'Known team, no public posts', 'Starred', 'In my tracker', 'Added by me', 'New this week', 'In both AI & robotics DBs', 'Link may be dead'] },
   { k: 'source', label: 'Where it comes from', get: (c) => [c.custom ? 'Added by me' : c.discovered ? c.discovered.source : 'Curated database'], order: ['Curated database', 'Hiring signal', 'Y Combinator', 'Wikidata', 'Added by me'], help: 'Curated: the 4 original databases. The others are found automatically by your server.' },
   { k: 'sector', label: 'Sector', get: (c) => [c.sector], open: true },
   { k: 'focus', label: 'Focus area / skills', get: (c) => c.focus, limit: 8, open: true },
@@ -375,6 +406,7 @@ function computeResults() {
     best: (a, b) => (scores.get(b.id)?.total || 0) - (scores.get(a.id)?.total || 0) || REL_RANK[b.relevance] - REL_RANK[a.relevance] || hRank(b) - hRank(a) || byName(a, b),
     name: byName, hiring: (a, b) => hRank(b) - hRank(a) || REL_RANK[b.relevance] - REL_RANK[a.relevance] || byName(a, b),
     tracked: (a, b) => trRank(b) - trRank(a) || byName(a, b),
+    match: (a, b) => (b._m?.score || 0) - (a._m?.score || 0) || REL_RANK[b.relevance] - REL_RANK[a.relevance] || byName(a, b),
   };
   list.sort(sorters[F.sort] || sorters.best);
   LAST = { list, pq, partial, scores, counts };
@@ -452,7 +484,7 @@ function renderCompanies() {
       const why = sc && sc.fields.filter((f) => !['name', 'text'].includes(f)).map((f) => FIELD_NAMES[f]);
       const focus = c.focus || [];
       return `<article class="card ccard" tabindex="0" data-act="open" data-id="${esc(c.id)}">
-        <div class="top"><div class="scope-badges">${esc(scopeLabel(c))} · ${(c.fields || []).map(fieldLabel).join(' + ') || '—'}${c.custom ? ' · <span class="pill violet">added by me</span>' : ''}${c.discovered ? ` · <span class="pill teal" title="Found automatically ${esc((c.discovered.at || '').slice(0, 10))}">${Date.parse(c.discovered.at) > Date.now() - 7 * 864e5 ? 'New · ' : ''}${esc(c.discovered.source)}</span>` : ''}${tr.status ? ` · <span class="pill strong">${esc(tr.status)}</span>` : ''}</div>
+        <div class="top"><div class="scope-badges">${esc(scopeLabel(c))} · ${(c.fields || []).map(fieldLabel).join(' + ') || '—'}${c.custom ? ' · <span class="pill violet">added by me</span>' : ''}${c.discovered ? ` · <span class="pill teal" title="Found automatically ${esc((c.discovered.at || '').slice(0, 10))}">${Date.parse(c.discovered.at) > Date.now() - 7 * 864e5 ? 'New · ' : ''}${esc(c.discovered.source)}</span>` : ''}${tr.status ? ` · <span class="pill strong">${esc(tr.status)}</span>` : ''} ${matchPill(c._m, PROFILE().minCompany)}</div>
           <button class="star ${tr.starred ? 'on' : ''}" data-act="star" data-id="${esc(c.id)}" aria-label="Star" title="Star / shortlist">${tr.starred ? '★' : '☆'}</button></div>
         <div><h3>${hl(c.name)}</h3><div class="meta">${esc(c.sector)}${placeOf(c) ? ' · ' + esc(placeOf(c)) : ''}</div></div>
         <div class="sum">${hl(c.summary)}</div>
@@ -518,6 +550,8 @@ function openCompany(id) {
       <div class="muted small">${tr.updatedAt ? 'Saved ' + esc(tr.updatedAt) : 'Notes save automatically.'}</div>
     </div></section>
     ${c.linkHealth && Object.values(c.linkHealth).includes('dead') ? `<div class="notice warn" style="margin-bottom:14px">⚠ The ${c.linkHealth.website === 'dead' ? 'website' : 'careers'} link failed twice in a row (checked ${esc((c.linkHealth.checkedAt || '').slice(0, 10))}). The company may have moved or closed.</div>` : ''}
+    ${c._m && c._m.score >= PROFILE().minCompany ? `<div class="notice" style="margin-bottom:14px">🎯 <b>${c._m.score}% match</b> for your profile: ${esc(c._m.reasons.join(', '))}${SAVED?.companies[c.id] ? ' · auto-saved ' + esc(ago(SAVED.companies[c.id].savedAt)) : ''}</div>` : ''}
+    ${c.archived ? `<div class="notice warn" style="margin-bottom:14px">Kept from your auto-saved matches: its source no longer lists it. Details are from the last time it was seen.</div>` : ''}
     ${c.discovered ? `<section><h4>How it was found</h4><div class="note-item"><b>${esc(c.discovered.source)} · ${esc((c.discovered.at || '').slice(0, 10))}</b>${c.discovered.source === 'Hiring signal' ? `Posted ${c.discovered.evidence} AI/robotics job(s) on LinkedIn.` : c.discovered.source === 'Y Combinator' ? `YC ${esc(c.discovered.batch || '')}${c.discovered.teamSize ? ' · team of ' + c.discovered.teamSize : ''}.` : `Listed on Wikidata (${c.discovered.sitelinks || 0} Wikipedia languages).`}
       ${[c.discovered.ycUrl && ['YC profile', c.discovered.ycUrl], c.discovered.wikidata && ['Wikidata', c.discovered.wikidata], c.discovered.linkedin && ['LinkedIn', c.discovered.linkedin]].filter(Boolean).map(([l, u]) => ` <a href="${esc(safeUrl(u))}" target="_blank" rel="noopener">${l} ↗</a>`).join(' ·')}
       <div class="muted small" style="margin-top:4px">Auto-discovered details can be rough. Use Edit to correct them, or Hide if it isn't relevant.</div></div></section>` : ''}
@@ -638,37 +672,41 @@ const scopeOfLocation = (loc) => (isEgyptText(loc) ? 'egypt' : 'global');
 function allJobs() {
   const curated = D.jobs.map((j) => ({ ...j, key: 'cur:' + j.id, source: 'curated', relevant: true, team: j.focus || '' }));
   const server = SERVER?.jobs || []; const have = new Set(server.map((j) => j.key));
-  return [...curated, ...server, ...(LIVE.ats.jobs || []).filter((j) => !have.has(j.key)), ...(LIVE.li.jobs || []).filter((j) => !have.has(j.key))];
+  const out = [...curated, ...server, ...(LIVE.ats.jobs || []).filter((j) => !have.has(j.key)), ...(LIVE.li.jobs || []).filter((j) => !have.has(j.key))];
+  if (ARCHIVE && $('#jobArchive')?.checked) { const seen = new Set(out.map((j) => j.key)); for (const a of Object.values(ARCHIVE.jobs)) if (!seen.has(a.key)) out.push({ ...a, archived: true }); }
+  return out;
 }
+const savedJobOf = (k) => S.savedJobs[k] || SAVED?.jobs[k];
 const isNewJob = (j, days = 7) => j.firstSeen && Date.parse(j.firstSeen) > Date.now() - days * 864e5;
 function jobRow(j) {
   const c = j.companyId && BY_ID.get(j.companyId);
-  const saved = !!S.savedJobs[j.key];
-  const url = safeUrl(j.url);
+  const saved = !!savedJobOf(j.key);
+  const url = safeUrl(j.url); const m = jobMatch(j);
   const src = { curated: `Curated · ${j.asOf || ''}`, ats: 'Live · company board', linkedin: 'Live · LinkedIn' }[j.source];
   return `<div class="job-row">
     <button class="star ${saved ? 'on' : ''}" data-act="save-job" data-key="${esc(j.key)}" title="Save job">${saved ? '★' : '☆'}</button>
     <div><div class="t">${isNewJob(j, 3) ? '<span class="pill hiring" title="First seen ' + esc(ago(j.firstSeen)) + '">new</span> ' : ''}${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(j.title)}</a>` : esc(j.title)}</div>
       <div class="sub"><span class="${c ? 'company-link' : ''}" ${c ? `data-act="open" data-id="${esc(c.id)}"` : ''}>🏢 ${esc(j.company)}</span>${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}${j.team ? `<span>${esc(j.team)}</span>` : ''}${j.comp ? `<span>💰 ${esc(j.comp)}</span>` : ''}${j.visa ? `<span>Visa: ${esc(j.visa)}</span>` : ''}${j.posted ? `<span>🕒 ${esc(typeof j.posted === 'string' && !/^\d{4}-/.test(j.posted) ? j.posted : ago(j.posted))}</span>` : ''}</div>
       ${j.stack ? `<div class="sub">${esc(j.stack)}</div>` : ''}</div>
-    <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">${(j.levels || []).map((l) => `<span class="pill violet">${esc(l)}</span>`).join('')}<span class="pill ${j.status === 'Closed' ? 'bad' : j.source === 'curated' ? '' : 'teal'}">${esc(j.status === 'Closed' ? 'Closed' : src)}</span></div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">${matchPill(m, PROFILE().minJob)}${j.archived && j.status !== 'Closed' ? '<span class="pill" title="Not in the latest scrape">archived</span>' : ''}${(j.levels || []).map((l) => `<span class="pill violet">${esc(l)}</span>`).join('')}<span class="pill ${j.status === 'Closed' ? 'bad' : j.source === 'curated' ? '' : 'teal'}">${esc(j.status === 'Closed' ? 'Closed' + (j.closedAt ? ' ' + j.closedAt.slice(0, 10) : '') : src)}</span></div>
   </div>`;
 }
 let JOB_LIMIT = 150;
 function renderJobs() {
   const m = textMatcher($('#jobQ').value);
   const src = $('#jobSource').value, scope = $('#jobScope').value, level = $('#jobLevel').value;
-  const relOnly = $('#jobRelevant').checked, openOnly = $('#jobOpen').checked, newOnly = $('#jobNew').checked;
+  const relOnly = $('#jobRelevant').checked, openOnly = $('#jobOpen').checked, newOnly = $('#jobNew').checked, matchOnly = $('#jobMatch').checked && HAS_PROFILE();
+  if ($('#jobArchive').checked && !ARCHIVE && SERVER) { $('#jobList').innerHTML = '<div class="empty"><span class="spinner"></span> Loading every posting ever seen…</div>'; fetch('/api/archive').then((r) => r.json()).then((a) => { ARCHIVE = a; renderJobs(); }).catch(() => toast('Could not load the archive')); return; }
   const all = allJobs();
   const list = all.filter((j) => (!src || j.source === src) && (!scope || j.scope === scope) && (!level || (j.levels || []).includes(level))
-    && (!relOnly || j.relevant) && (!openOnly || j.status !== 'Closed') && (!newOnly || isNewJob(j))
+    && (!relOnly || j.relevant) && (!openOnly || j.status !== 'Closed') && (!newOnly || isNewJob(j)) && (!matchOnly || (jobMatch(j)?.score || 0) >= PROFILE().minJob)
     && (!m || m([j.title, j.company, j.location, j.team, j.stack, (j.levels || []).join(' ')].join(' '))));
   const order = { linkedin: 0, ats: 1, curated: 2 };
   const when = (j) => Date.parse(j.postedAt || j.posted) || Date.parse(j.firstSeen) || (typeof j.posted === 'number' ? j.posted : 0);
-  list.sort((a, b) => when(b) - when(a) || order[a.source] - order[b.source]);
+  list.sort((a, b) => (matchOnly ? (jobMatch(b)?.score || 0) - (jobMatch(a)?.score || 0) : 0) || when(b) - when(a) || order[a.source] - order[b.source]);
   $('#cnt-jobs').textContent = list.length;
   const liveN = all.length - D.jobs.length;
-  $('#jobCountNote').textContent = `${plural(list.length, 'job')} shown · ${D.jobs.length} curated${liveN ? ` + ${liveN} live` : ' — load live openings above for many more'}`;
+  $('#jobCountNote').innerHTML = `${plural(list.length, 'job')} shown · ${D.jobs.length} curated${liveN ? ` + ${liveN} live` : ' — load live openings above for many more'}${ARCHIVE && $('#jobArchive').checked ? ` · archive: ${Object.keys(ARCHIVE.jobs).length.toLocaleString()} postings kept since ${esc((Object.values(ARCHIVE.jobs).reduce((m, a) => (a.firstSeen && a.firstSeen < m ? a.firstSeen : m), '9999')).slice(0, 10))}` : ''}${!HAS_PROFILE() ? ' · <a href="#" data-act="profile">Set up your profile</a> to see which jobs match you' : ''}`;
   $('#jobList').innerHTML = list.length ? list.slice(0, JOB_LIMIT).map(jobRow).join('') + (list.length > JOB_LIMIT ? `<div style="text-align:center;padding:12px"><button class="btn" data-act="more-jobs">Show more (${list.length - JOB_LIMIT} left)</button></div>` : '')
     : `<div class="empty"><h3>No jobs match</h3><p>Loosen the filters, load live openings, or run a LinkedIn search above.</p></div>`;
   // job site links
@@ -1081,12 +1119,22 @@ function openCompanyForm(c = {}, mode = 'new') {
 /* ======================================================================
    TRACKER TAB
    ====================================================================== */
-const COLUMNS = [['Starred', (t) => t.starred && !t.status], ['Interested', (t) => t.status === 'Interested'], ['Applied', (t) => t.status === 'Applied'], ['Interviewing', (t) => t.status === 'Interviewing'], ['Offer', (t) => t.status === 'Offer'], ['Rejected / not a fit', (t) => t.status === 'Rejected' || t.status === 'Not a fit']];
+const COLUMNS = [['🎯 Auto-saved for me', (t) => false], ['Starred', (t) => t.starred && !t.status], ['Interested', (t) => t.status === 'Interested'], ['Applied', (t) => t.status === 'Applied'], ['Interviewing', (t) => t.status === 'Interviewing'], ['Offer', (t) => t.status === 'Offer'], ['Rejected / not a fit', (t) => t.status === 'Rejected' || t.status === 'Not a fit']];
 function renderTracker() {
   const entries = Object.entries(S.tracker).filter(([id]) => BY_ID.has(id));
+  const autoCos = Object.values(SAVED?.companies || {}).filter((x) => BY_ID.has(x.id) && !S.tracker[x.id]?.status && !S.tracker[x.id]?.starred).sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || '') || b.score - a.score);
+  renderProfileCard();
+  if (SERVER) $('#trackerNote').textContent = 'Drag cards between columns, or set the status from any company page. Saved on this laptop (data/store.json + data/saved.json) with daily backups in data/backups/.';
   const due = entries.filter(([, t]) => t.followUp && t.followUp <= today() && !['Rejected', 'Not a fit', 'Offer'].includes(t.status));
   $('#followups').innerHTML = due.length ? `<div class="notice warn" style="margin-bottom:12px">⏰ Follow-ups due: ${due.map(([id, t]) => `<button class="btn sm" data-act="open" data-id="${esc(id)}">${esc(BY_ID.get(id).name)} (${esc(t.followUp)})</button>`).join(' ')}</div>` : '';
   $('#board').innerHTML = COLUMNS.map(([name, test]) => {
+    if (name.startsWith('🎯')) {
+      if (!SERVER) return '';
+      return `<div class="col auto" data-col="${esc(name)}"><div class="col-head">${esc(name)} <span class="pill">${autoCos.length}</span></div>
+        ${autoCos.map((x) => { const c = BY_ID.get(x.id); return `<div class="tcard" draggable="true" data-id="${esc(x.id)}"><div class="n" data-act="open" data-id="${esc(x.id)}">${esc(c.name)}</div>
+          <div class="f">${esc(scopeLabel(c))} · ${esc(c.sector)}</div><div class="f"><span class="pill match">${x.score}% match</span> ${esc((x.reasons || []).slice(0, 3).join(', '))}</div>
+          <div class="f">Saved ${esc(ago(x.savedAt))} · <a href="#" data-act="dismiss-co" data-id="${esc(x.id)}">dismiss</a></div></div>`; }).join('') || `<div class="muted small">${HAS_PROFILE() ? 'New companies that match your profile land here automatically.' : '<a href="#" data-act="profile">Set up your profile</a> and matching new companies will be saved here.'}</div>`}</div>`;
+    }
     const items = entries.filter(([, t]) => test(t)).sort((a, b) => (b[1].updatedAt || '').localeCompare(a[1].updatedAt || ''));
     return `<div class="col" data-col="${esc(name)}"><div class="col-head">${esc(name)} <span class="pill">${items.length}</span></div>
       ${items.map(([id, t]) => { const c = BY_ID.get(id); const over = t.followUp && t.followUp <= today(); return `<div class="tcard" draggable="true" data-id="${esc(id)}">
@@ -1094,11 +1142,75 @@ function renderTracker() {
         ${t.followUp ? `<div class="f ${over ? 'overdue' : ''}">Follow up: ${esc(t.followUp)}</div>` : ''}${t.notes ? `<div class="f">${esc(t.notes.slice(0, 90))}${t.notes.length > 90 ? '…' : ''}</div>` : ''}</div>`; }).join('') || '<div class="muted small">Drop companies here</div>'}
     </div>`;
   }).join('');
-  const sj = Object.values(S.savedJobs).sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
-  $('#savedJobs').innerHTML = sj.length ? sj.map((j) => `<div class="job-row"><button class="star on" data-act="save-job" data-key="${esc(j.key)}" title="Remove">★</button>
-      <div><div class="t">${safeUrl(j.url) ? `<a href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${esc(j.title)}</a>` : esc(j.title)}</div><div class="sub"><span>🏢 ${esc(j.company)}</span>${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}<span>Saved ${esc(j.savedAt)}</span></div></div>
-      <select class="select" data-act="job-status" data-key="${esc(j.key)}">${JOB_STATUSES.map((s) => `<option ${s === j.status ? 'selected' : ''}>${s}</option>`).join('')}</select></div>`).join('')
-    : '<div class="empty small">Star a job in the Jobs tab to keep it here.</div>';
+  renderSavedJobs();
+}
+
+let SJ_FILTER = 'all';
+function renderSavedJobs() {
+  const keys = uniq([...Object.keys(S.savedJobs), ...Object.keys(SAVED?.jobs || {})]);
+  let rows = keys.map((k) => { const mine = S.savedJobs[k], srv = SAVED?.jobs[k]; const j = { ...(srv?.job || {}), ...(mine || {}) };
+    return { k, j, mine, srv, at: (srv?.savedAt || mine?.savedAt || ''), closed: srv?.status === 'Closed' }; });
+  const n = { all: rows.length, auto: rows.filter((r) => r.srv?.auto && !r.mine).length, mine: rows.filter((r) => r.mine).length, open: rows.filter((r) => !r.closed).length, closed: rows.filter((r) => r.closed).length };
+  rows = rows.filter((r) => SJ_FILTER === 'all' || (SJ_FILTER === 'auto' ? r.srv?.auto && !r.mine : SJ_FILTER === 'mine' ? r.mine : SJ_FILTER === 'closed' ? r.closed : !r.closed));
+  rows.sort((a, b) => b.at.localeCompare(a.at) || (b.srv?.score || 0) - (a.srv?.score || 0));
+  const tabs = [['all', 'All'], ['auto', '🎯 Auto-saved'], ['mine', '★ Saved by me'], ['open', 'Still open'], ['closed', 'Closed since']].map(([k, l]) => `<button class="btn sm ${SJ_FILTER === k ? 'primary' : ''}" data-act="sj-filter" data-k="${k}">${l} (${n[k]})</button>`).join('');
+  $('#savedJobs').innerHTML = `<div class="actions" style="padding:10px 12px;border-bottom:1px solid var(--border)">${tabs}</div>` + (rows.length ? rows.slice(0, 300).map(({ k, j, mine, srv, closed }) => `<div class="job-row">
+      <button class="star on" data-act="save-job" data-key="${esc(k)}" title="${mine ? 'Remove' : 'Dismiss this auto-saved job'}">${mine ? '★' : '🎯'}</button>
+      <div><div class="t">${safeUrl(j.url) ? `<a href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${esc(j.title)}</a>` : esc(j.title)}</div>
+        <div class="sub"><span class="${j.companyId && BY_ID.has(j.companyId) ? 'company-link' : ''}" ${j.companyId && BY_ID.has(j.companyId) ? `data-act="open" data-id="${esc(j.companyId)}"` : ''}>🏢 ${esc(j.company)}</span>${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}<span>Saved ${esc(ago(srv?.savedAt || mine?.savedAt))}</span>
+        ${srv?.description ? `<a href="#" data-act="job-text" data-key="${esc(k)}">📄 Saved posting text</a>` : srv && !srv.description && j.source !== 'curated' ? `<span class="muted" title="${esc(srv.descError || 'Fetched within the hour')}">📄 ${srv.descError ? 'text unavailable' : 'saving text…'}</span>` : ''}</div>
+        ${srv?.reasons?.length ? `<div class="sub muted">Matches: ${esc(srv.reasons.join(', '))}</div>` : ''}</div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;align-items:center">${srv?.score ? `<span class="pill match">${srv.score}% match</span>` : ''}
+        <span class="pill ${closed ? 'bad' : 'teal'}" title="${closed ? 'Removed by the employer — the saved text is still here' : 'Still listed at the last check'}">${closed ? 'Closed ' + esc((srv.closedAt || '').slice(0, 10)) : srv?.status === 'Open' ? 'Open' : srv?.status || 'Saved'}</span>
+        <select class="select" data-act="job-status" data-key="${esc(k)}"><option value="">${mine ? '—' : 'Track…'}</option>${JOB_STATUSES.map((s) => `<option ${s === mine?.status ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>`).join('')
+    : `<div class="empty small">${SERVER ? (HAS_PROFILE() ? 'Nothing here yet. Matching jobs are saved automatically every time the server scrapes.' : 'Star a job in the Jobs tab, or <a href="#" data-act="profile">set up your profile</a> so matching jobs are saved automatically.') : 'Star a job in the Jobs tab to keep it here.'}</div>`);
+}
+function renderProfileCard() {
+  const box = $('#profileCard'); if (!box) return;
+  const p = PROFILE();
+  if (!HAS_PROFILE()) { box.innerHTML = `<div class="notice" style="margin-bottom:12px">🎯 <b>Tell Find Nemo what you're looking for.</b> Add your skills and preferences, and ${SERVER ? 'the server will automatically save every new matching company and job posting, keep the posting text even after it is taken down, and notify you.' : 'matching companies and jobs will be highlighted.'} <button class="btn sm primary" data-act="profile">Set up my profile</button></div>`; return; }
+  const sv = SAVED ? `${Object.keys(SAVED.jobs).length} jobs and ${Object.keys(SAVED.companies).length} companies saved · last check ${ago(SAVED.lastMatchAt) || 'pending'}` : '';
+  box.innerHTML = `<div class="card panel" style="margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>🎯 My profile</b>
+    <div class="small">${[...p.skills, ...p.focus].slice(0, 10).map((x) => `<span class="pill">${esc(x)}</span>`).join(' ')}${p.places.length ? ' · ' + p.places.map((x) => esc(NM.PLACES[x]?.label || x)).join(', ') : ''}${p.levels.length ? ' · ' + p.levels.map(esc).join(', ') : ''}</div>
+    <div class="muted small">${SERVER ? `Auto-save: ${p.autoJobs ? 'jobs ≥ ' + p.minJob + '%' : 'jobs off'} · ${p.autoCompanies ? 'new companies ≥ ' + p.minCompany + '%' : 'companies off'}${p.notify ? ' · desktop notifications on' : ''}. ${sv}` : 'Open through the server to auto-save matches.'}</div></div>
+    <button class="btn" data-act="profile">Edit profile</button></div>`;
+}
+function openProfile() {
+  const p = PROFILE();
+  const cb = (name, vals, list, label = (x) => x) => list.map((x) => `<label class="fopt" style="padding:2px 6px"><input type="checkbox" name="${name}" value="${esc(x)}" ${vals.includes(x) ? 'checked' : ''}>${esc(label(x))}</label>`).join('');
+  openModal('My profile', `<form id="profForm" class="form-grid">
+    <div class="full"><label>Skills & keywords <span class="muted small">(comma separated, e.g. ROS 2, computer vision, PyTorch, C++, SLAM, embedded Linux)</span></label><input class="input" name="skills" value="${esc(p.skills.join(', '))}"></div>
+    <div class="full"><div class="small muted" style="margin-bottom:6px">Focus areas</div><div class="tags">${cb('focus', p.focus, FOCUS_LIST)}</div></div>
+    <div><div class="small muted" style="margin-bottom:6px">Fields</div><div class="tags">${cb('fields', p.fields, ['ai', 'robotics'], fieldLabel)}</div></div>
+    <div><div class="small muted" style="margin-bottom:6px">Where I'd work</div><div class="tags">${cb('places', p.places, Object.keys(NM.PLACES), (k) => NM.PLACES[k].label)}</div></div>
+    <div class="full"><div class="small muted" style="margin-bottom:6px">Levels</div><div class="tags">${cb('levels', p.levels, NM.LEVELS)}</div></div>
+    <div class="full"><div class="small muted" style="margin-bottom:6px">Preferred sectors <span class="muted">(optional)</span></div><div class="tags">${cb('sectors', p.sectors, SECTORS)}</div></div>
+    <div class="full"><label>Exclude words <span class="muted small">(comma separated, e.g. sales, director, PhD required)</span></label><input class="input" name="exclude" value="${esc(p.exclude.join(', '))}"></div>
+    <div><label>Auto-save jobs scoring at least <b id="mjv">${p.minJob}</b>%</label><input type="range" name="minJob" min="30" max="95" step="5" value="${p.minJob}" style="width:100%"></div>
+    <div><label>Auto-save new companies scoring at least <b id="mcv">${p.minCompany}</b>%</label><input type="range" name="minCompany" min="30" max="95" step="5" value="${p.minCompany}" style="width:100%"></div>
+    <div class="full tags"><label class="fopt"><input type="checkbox" name="autoJobs" ${p.autoJobs ? 'checked' : ''}> Auto-save matching jobs</label><label class="fopt"><input type="checkbox" name="autoCompanies" ${p.autoCompanies ? 'checked' : ''}> Auto-save matching new companies</label><label class="fopt"><input type="checkbox" name="notify" ${p.notify ? 'checked' : ''}> Desktop notification for new matches</label></div>
+    <div class="full notice" id="profPreview"></div></form>`,
+    '<button class="btn" data-close-modal>Cancel</button><button class="btn primary" id="profSave">Save profile</button>');
+  const read = () => { const f = $('#profForm'); const all = (n) => [...f.querySelectorAll(`[name=${n}]:checked`)].map((x) => x.value); const list = (n) => f[n].value.split(',').map((x) => x.trim()).filter(Boolean);
+    return { skills: list('skills'), exclude: list('exclude'), focus: all('focus'), fields: all('fields'), places: all('places'), levels: all('levels'), sectors: all('sectors'), minJob: +f.minJob.value, minCompany: +f.minCompany.value, autoJobs: f.autoJobs.checked, autoCompanies: f.autoCompanies.checked, notify: f.notify.checked }; };
+  const preview = debounce(() => {
+    const q = read(); $('#mjv').textContent = q.minJob; $('#mcv').textContent = q.minCompany;
+    if (!NM.hasProfile(q)) { $('#profPreview').innerHTML = 'Add at least one skill or focus area to start matching.'; return; }
+    const cos = COMPANIES.map((c) => [c, NM.scoreCompany(c, q)]).filter(([, m]) => m && m.score >= q.minCompany);
+    const jobs = allJobs().map((j) => [j, NM.scoreJob(j, q, j.companyId && BY_ID.get(j.companyId), FOCUS_RULES)]).filter(([, m]) => m && m.score >= q.minJob).sort((a, b) => b[1].score - a[1].score);
+    $('#profPreview').innerHTML = `With these settings: <b>${cos.length}</b> companies match (${cos.filter(([c]) => c.discovered).length} auto-discovered, which would be auto-saved), and <b>${jobs.length}</b> of the current jobs.
+      ${jobs.length ? `<div class="small" style="margin-top:6px">Top jobs: ${jobs.slice(0, 5).map(([j, m]) => `${esc(j.title)} — ${esc(j.company)} (${m.score}%)`).join(' · ')}</div>` : ''}
+      ${jobs.length > 150 ? '<div class="small" style="margin-top:4px">That is a lot. Consider raising the threshold or narrowing places/levels.</div>' : ''}`;
+  }, 250);
+  $('#profForm').addEventListener('input', preview); $('#profForm').addEventListener('change', preview); preview();
+  $('#profSave').onclick = () => { S.profile = read(); saveStore(); rebuildCompanies(); refreshAll(); closeModal(); toast(SERVER ? 'Profile saved — the server is checking for matches now' : 'Profile saved');
+    if (SERVER) setTimeout(async () => { await loadSaved(); rebuildCompanies(); if (TAB === 'tracker') renderTracker(); }, 4000); };
+}
+function openJobText(k) {
+  const s = SAVED?.jobs[k]; if (!s) return; const j = { ...(s.job || {}), ...(S.savedJobs[k] || {}) };
+  openModal(j.title || 'Saved posting', `<div class="muted small" style="margin-bottom:8px">🏢 ${esc(j.company)} · 📍 ${esc(j.location || '')} · text saved ${esc(ago(s.descFetchedAt))}${s.status === 'Closed' ? ` · <b>posting closed ${esc((s.closedAt || '').slice(0, 10))}</b>` : ''}</div>
+    <div style="white-space:pre-wrap;line-height:1.55;max-height:60vh;overflow:auto">${esc(s.description)}</div>`,
+    `${safeUrl(j.url) ? `<a class="btn" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">Open original ↗</a>` : ''}<button class="btn primary" data-close-modal>Close</button>`);
 }
 
 /* ======================================================================
@@ -1338,11 +1450,18 @@ document.addEventListener('click', async (e) => {
     }
     case 'save-job': {
       const k = el.dataset.key;
-      if (S.savedJobs[k]) delete S.savedJobs[k];
-      else { const j = allJobs().find((x) => x.key === k) || {}; S.savedJobs[k] = { key: k, title: j.title, company: j.company, companyId: j.companyId, location: j.location, url: j.url, scope: j.scope, savedAt: today(), status: 'To apply' }; }
+      if (S.savedJobs[k] || SAVED?.jobs[k]) {
+        const wasAuto = SAVED?.jobs[k]?.auto; delete S.savedJobs[k];
+        if (wasAuto) { await dismissSaved('job', k); toast('Removed — it won\'t be auto-saved again', { label: 'Undo', fn: async () => { await dismissSaved('job', k, true); renderTracker(); } }); }
+        saveStore(); updateCounts(); if (TAB === 'tracker') renderTracker(); else renderJobs(); break;
+      } else { const j = allJobs().find((x) => x.key === k) || {}; S.savedJobs[k] = { key: k, title: j.title, company: j.company, companyId: j.companyId, location: j.location, url: j.url, scope: j.scope, savedAt: today(), status: 'To apply' }; }
       saveStore(); updateCounts(); el.classList.toggle('on'); el.textContent = S.savedJobs[k] ? '★' : '☆'; if (TAB === 'tracker') renderTracker(); break;
     }
     case 'ins': INS_CUR = el.dataset.k; renderInsights(); break;
+    case 'profile': e.preventDefault(); openProfile(); break;
+    case 'job-text': e.preventDefault(); openJobText(el.dataset.key); break;
+    case 'sj-filter': SJ_FILTER = el.dataset.k; renderSavedJobs(); break;
+    case 'dismiss-co': e.preventDefault(); await dismissSaved('company', id); rebuildCompanies(); renderTracker(); updateCounts(); toast('Dismissed — it won\'t be auto-saved again'); break;
     case 'hide-disc': S.hidden[id] = true; saveStore(); rebuildCompanies(); renderDiscoverFeed(); updateCounts(); toast('Hidden — restore it from Settings'); break;
     case 'cand-add': { const c = DISC.cands[+el.dataset.i]; openCompanyForm({ ...c, skills: String(c.skills || '').split(',').map((s) => s.trim()).filter(Boolean), jobTitles: String(c.jobTitles || '').split(',').map((s) => s.trim()).filter(Boolean), country: c.country || (c.scope === 'egypt' ? 'Egypt' : ''), relevance: c.focus?.length >= 2 ? 'Core' : 'Strong', hiring: c.board ? 'Actively hiring' : 'Unknown', fields: c.fields?.length ? c.fields : ['ai'] }, 'new'); break; }
     case 'cand-read': {
@@ -1362,7 +1481,11 @@ document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset.act === 'facet') { const s = sel(el.dataset.k); el.checked ? s.add(el.value) : s.delete(el.value); F.limit = 60; persistUi(); renderCompanies(); }
   else if (el.dataset.act === 'status') { setTrack(el.dataset.id, { status: el.value }); toast(el.value ? `Status: ${el.value}` : 'Removed from tracker'); refreshAll(); }
-  else if (el.dataset.act === 'job-status') { const j = S.savedJobs[el.dataset.key]; if (j) { j.status = el.value; saveStore(); } }
+  else if (el.dataset.act === 'job-status') {
+    const k = el.dataset.key; let j = S.savedJobs[k];
+    if (!j && el.value) { const a = SAVED?.jobs[k]?.job || {}; j = S.savedJobs[k] = { key: k, title: a.title, company: a.company, companyId: a.companyId, location: a.location, url: a.url, scope: a.scope, savedAt: today() }; }
+    if (j) { j.status = el.value || 'To apply'; saveStore(); renderSavedJobs(); }
+  }
   else if (el.dataset.act === 'track-field' && el.type === 'date') { setTrack(el.dataset.id, { followUp: el.value }); }
 });
 const saveTrackField = debounce((el) => setTrack(el.dataset.id, { [el.dataset.f]: el.value }), 400);
@@ -1380,6 +1503,7 @@ document.addEventListener('dragleave', (e) => { const col = e.target.closest?.('
 document.addEventListener('drop', (e) => {
   const col = e.target.closest?.('.col'); if (!col) return; e.preventDefault(); col.classList.remove('drag-over');
   const id = e.dataTransfer.getData('text/plain'); const name = col.dataset.col;
+  if (name.startsWith('🎯')) return;
   const patch = name === 'Starred' ? { status: '', starred: true } : { status: name.startsWith('Rejected') ? 'Rejected' : name };
   setTrack(id, patch); renderTracker();
 });
@@ -1423,7 +1547,7 @@ async function init() {
     <p><b>Examples:</b> <code>ros2 cairo</code> · <code>humanoid -china</code> · <code>arabic speech</code> · <code>llm country:uk visa:sponsors</code> · <code>junior embedded</code></p>
     <p>Press <kbd>/</kbd> anywhere to jump to search, <kbd>Esc</kbd> to close panels.</p></div>`, '<button class="btn primary" data-close-modal>Got it</button>');
   ['jobQ'].forEach((id) => $('#' + id).addEventListener('input', renderJobsDebounced));
-  ['jobSource', 'jobScope', 'jobLevel', 'jobRelevant', 'jobOpen', 'jobNew'].forEach((id) => $('#' + id).addEventListener('change', () => { JOB_LIMIT = 150; renderJobs(); }));
+  ['jobSource', 'jobScope', 'jobLevel', 'jobRelevant', 'jobOpen', 'jobNew', 'jobMatch', 'jobArchive'].forEach((id) => $('#' + id).addEventListener('change', () => { JOB_LIMIT = 150; renderJobs(); }));
   $('#loadAtsBtn').onclick = loadAllBoards;
   $('#liForm').onsubmit = linkedInSearch;
   $('#discoverForm').onsubmit = runDiscover;

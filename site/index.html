@@ -53,6 +53,8 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 .topbar { position: sticky; top: 0; z-index: 30; background: var(--surface); border-bottom: 1px solid var(--border); }
 .topbar-inner { max-width: 1440px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 14px; align-items: center; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; white-space: nowrap; }
+.pill.match { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-weight: 600; }
+.col.auto { background: color-mix(in srgb, var(--accent) 6%, var(--surface-2, transparent)); }
 #serverBtn { gap: 6px; padding: 0 10px; border-color: var(--border); }
 #serverTxt { color: var(--text-2); white-space: nowrap; }
 @media (max-width: 640px) { #serverTxt { display: none; } }
@@ -326,6 +328,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
         <option value="name">Sort: Name A–Z</option>
         <option value="hiring">Sort: Hiring signal</option>
         <option value="tracked">Sort: My tracker first</option>
+        <option value="match">Sort: Best fit for my profile</option>
       </select>
       <div class="seg" id="viewSeg"><button data-v="cards" class="on" title="Cards">Cards</button><button data-v="table" title="Table">Table</button></div>
       <button class="btn" id="addCompanyBtn">+ Add company</button>
@@ -379,6 +382,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
       <label class="fopt" title="Only AI / ML / robotics / embedded-type titles"><input type="checkbox" id="jobRelevant" checked> AI/robotics roles only</label>
       <label class="fopt"><input type="checkbox" id="jobOpen" checked> Hide closed</label>
       <label class="fopt" title="First seen by your server in the last 7 days"><input type="checkbox" id="jobNew"> New this week</label>
+      <label class="fopt" title="Only jobs that match your profile, best first"><input type="checkbox" id="jobMatch"> 🎯 Matches me</label>
+      <label class="fopt" title="Include every posting the server has ever seen, including closed ones"><input type="checkbox" id="jobArchive"> Archive (all ever seen)</label>
+      <button class="btn sm" data-act="profile" type="button">My profile</button>
     </div>
     <div class="muted small" style="margin:-4px 0 8px" id="jobCountNote"></div>
     <div class="card" id="jobList"></div>
@@ -407,11 +413,12 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   <!-- ================= TRACKER ================= -->
   <section class="page hidden" id="tab-tracker">
     <div class="toolbar">
-      <div><h2 style="margin:0;font-size:17px">My application tracker</h2><div class="muted small">Drag cards between columns, or set the status from any company page. Everything is saved in this browser only — use Export to back it up.</div></div>
+      <div><h2 style="margin:0;font-size:17px">My application tracker</h2><div class="muted small" id="trackerNote">Drag cards between columns, or set the status from any company page. Everything is saved in this browser only — use Export to back it up.</div></div>
       <div class="grow"></div>
       <button class="btn" id="exportTrackerCsv">Export CSV</button>
       <button class="btn" id="exportBackup">Export backup (JSON)</button>
     </div>
+    <div id="profileCard"></div>
     <div id="followups"></div>
     <div class="board" id="board"></div>
     <h3 style="margin:22px 0 8px;font-size:15px">Saved jobs</h3>
@@ -444,6 +451,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 <input type="file" id="importFile" accept=".json,application/json" class="hidden">
 
 <script src="data.js"></script>
+<script src="match.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
