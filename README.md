@@ -27,7 +27,6 @@ You need only Node ≥ 18. There are no npm packages.
 | `linkedin` | 12 hours | Runs 20 saved LinkedIn searches (Egypt, UAE, KSA, remote) through the public guest endpoint via r.jina.ai. |
 | `signal` | 12 hours, after linkedin | Companies not yet in the DB that post relevant jobs are enriched (website and description) and added as **Hiring signal**. Recruiters are skipped. |
 | `links` | 7 days | Checks websites and careers pages. A link is flagged "may be dead" after two failures in a row. |
-
 | `match` | after every scrape (and every 6 hours) | Scores every company and job against **your profile** and auto-saves new matches to `data/saved.json`. Sends a desktop notification. |
 | `describe` | 1 hour | Saves the full text of saved jobs (from LinkedIn, Greenhouse, Ashby, Lever, SmartRecruiters), so they stay readable after the posting is taken down. |
 
