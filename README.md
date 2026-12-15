@@ -1,11 +1,48 @@
-# Find Nemo
+<div align="center">
 
-A self-updating career database that runs on your own computer. Upload your CV, and Find Nemo finds companies and job openings that fit you, keeps tracking them, and helps you manage your applications.
+# 🐠 Find Nemo
 
-It ships with a curated seed database of about 500 AI/ML and robotics companies and labs (in Egypt and worldwide). From there, your profile drives everything: which LinkedIn searches run, which job-board postings are kept, which local companies are discovered, and how every company and job is scored for you.
+**Drop in your CV. Find the companies and jobs that fit you, and keep finding them.**
 
-- **No account, no cloud.** Your CV is read inside your browser, and the file is never uploaded or stored. Your profile, tracker and saved jobs stay on your computer, in `data/` (git-ignored).
-- **No dependencies.** You only need Node.js 18 or newer. There is nothing to `npm install`.
+A self-updating career database that runs on your own computer: no account, no cloud, no `npm install`.
+
+![Node.js 18+](https://img.shields.io/badge/node-%E2%89%A518-339933?logo=node.js&logoColor=white)
+![Zero dependencies](https://img.shields.io/badge/dependencies-0-blue)
+![Runs locally](https://img.shields.io/badge/runs-100%25%20locally-8A2BE2)
+![Companies](https://img.shields.io/badge/seed%20database-~500%20AI%2FML%20%26%20robotics%20companies-orange)
+
+<img src="docs/demo.gif" alt="Find Nemo first run: a sample CV is uploaded, the profile is saved, and companies and jobs are scored against it" width="900">
+
+<sub>First run with a sample profile (a fictional CV): read the CV → save the profile → every company and job is scored for you.</sub>
+
+</div>
+
+---
+
+## Why Find Nemo?
+
+Job hunting means checking dozens of careers pages, LinkedIn searches and job boards every day, and losing track of where you applied. Find Nemo does the watching for you:
+
+- 📄 **Your CV is the only setup.** It reads PDF, Word, Markdown, text, JSON Resume or a LinkedIn PDF, and pulls out your target roles, skills, focus areas, level and country.
+- 🎯 **Everything is scored for you.** Every company and job gets a **% match** with the reasons: title, skills, focus areas, level and place.
+- 🔄 **It keeps searching.** A small built-in server runs your LinkedIn searches, polls Greenhouse, Ashby, Lever and SmartRecruiters boards, and discovers new companies from Y Combinator, Wikidata and hiring signals.
+- ⭐ **Nothing gets lost.** Matching jobs are auto-saved with their full posting text, so they stay readable after the employer takes them down. You also get a desktop notification.
+- 📋 **A built-in tracker.** A drag-and-drop board from *Starred* to *Offer*, follow-up reminders, and CSV/JSON export.
+- 🔒 **Private by design.** Your CV never leaves your browser. Your profile, tracker and saved jobs stay in `data/`, which is git-ignored.
+
+It ships with a curated seed database of about 500 AI/ML and robotics companies and labs, in Egypt and worldwide. From there, your profile drives everything: which LinkedIn searches run, which job-board postings are kept, which local companies are discovered, and how each company and job is scored for you.
+
+## Screenshots
+
+| My profile | Companies |
+|:---:|:---:|
+| <img src="docs/profile.png" alt="My profile tab, filled in from a CV" width="440"> | <img src="docs/companies.png" alt="Companies tab, sorted by best match" width="440"> |
+| **Jobs: "Matches me"** | **Application tracker** |
+| <img src="docs/jobs.png" alt="Jobs tab, filtered to matches" width="440"> | <img src="docs/tracker.png" alt="Tracker board with auto-saved matches" width="440"> |
+| **Insights** | |
+| <img src="docs/insights.png" alt="Insights: companies by sector, focus area and country" width="440"> | |
+
+<sub>Captured with a fictional sample profile (Sam Rivera, robotics/ML engineer).</sub>
 
 ## Quick start
 
@@ -85,6 +122,7 @@ scraper/          lib (http, reader, classifiers), jobs (job boards, LinkedIn, a
 site/             the app: index.html, app.js, match.js (profile scoring, shared with the server), cv.js (CV reader), data.js (seed database)
 tools/bundle.mjs  builds Find_Nemo.html, a single offline file with the seed data
 scripts/          install.sh / uninstall.sh / find-nemo.service (Linux, systemd)
+docs/             README screenshots and demo GIF
 data/             created at first run: everything personal and scraped. Git-ignored.
 ```
 
