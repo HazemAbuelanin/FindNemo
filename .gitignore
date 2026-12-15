@@ -1,12 +1,6 @@
-# personal / runtime files: never committed
-data/store.json
-data/state.json
-data/server.log*
-data/*.tmp
+# personal / runtime files: never committed (profile, tracker, saved jobs, scraped data, logs, backups)
+data/
 *.tmp
 node_modules/
 Find_Nemo.html
 tools/raw_sources.json
-data/run.lock
-data/saved.json
-data/backups/

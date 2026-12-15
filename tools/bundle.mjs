@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 const html = fs.readFileSync('site/index.html', 'utf8');
 const inline = (file) => `<script>\n${fs.readFileSync(file, 'utf8').replace(/<\/(script)/gi, '<\\/$1')}\n</script>`;
-const out = html.replace('<script src="data.js"></script>', () => inline('site/data.js')).replace('<script src="match.js"></script>', () => inline('site/match.js')).replace('<script src="app.js"></script>', () => inline('site/app.js'));
-if (/src="(data|match|app)\.js"/.test(out)) throw new Error('script tags not found');
+const out = html.replace('<script src="data.js"></script>', () => inline('site/data.js')).replace('<script src="match.js"></script>', () => inline('site/match.js')).replace('<script src="cv.js"></script>', () => inline('site/cv.js')).replace('<script src="app.js"></script>', () => inline('site/app.js'));
+if (/src="(data|match|cv|app)\.js"/.test(out)) throw new Error('script tags not found');
 fs.writeFileSync('Find_Nemo.html', out);
 console.log('wrote Find_Nemo.html', (out.length / 1024).toFixed(0) + ' KB');

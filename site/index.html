@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Find Nemo</title>
-<meta name="description" content="AI/ML and Robotics career database for Egypt and worldwide: companies, jobs, live web discovery and an application tracker.">
+<meta name="description" content="A self-updating career database: upload your CV, get matching companies and jobs, live web discovery and an application tracker.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f5bd3'/%3E%3Ccircle cx='14' cy='14' r='7' fill='none' stroke='white' stroke-width='3'/%3E%3Cpath d='M19 19l6 6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -194,6 +194,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .modal-foot { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-grid label { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); }
+.form-grid label.fopt { display: flex; color: var(--text); }
 .form-grid .full { grid-column: 1 / -1; }
 .toast-wrap { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 90; display: grid; gap: 8px; }
 .toast { background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 9px; box-shadow: var(--shadow-lg); font-size: 13.5px; animation: pop .18s ease-out; }
@@ -286,6 +287,11 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   .job-row > :last-child { grid-column: 2; }
   .sidebar { top: 0; }
 }
+/* My profile */
+.prof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: start; }
+.drop { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; margin-top: 12px; padding: 22px 14px; border: 2px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface-2); cursor: pointer; }
+.drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-2); }
+.drop input { display: none; }
 </style>
 </head>
 <body>
@@ -295,7 +301,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
     <div class="search-wrap">
       <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <label for="q" class="sr-only">Search</label>
-      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search companies, skills, products, cities… e.g. ROS 2 Cairo, LLM visa, junior computer vision">
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search companies, skills, products, cities… e.g. ROS 2 Berlin, LLM visa, junior computer vision">
       <div class="kbd"><button class="icon-btn" id="searchHelpBtn" title="Search tips" style="height:22px;min-width:22px;padding:0">?</button><kbd>/</kbd></div>
     </div>
     <button class="icon-btn" id="serverBtn" title="Server status"><span class="status-dot" id="serverDot" style="background:var(--text-3)"></span><span id="serverTxt" class="small">…</span></button>
@@ -303,6 +309,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
     <button class="icon-btn" id="settingsBtn" title="Settings, API keys & backup" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
   <nav class="tabs" role="tablist">
+    <button class="tab" data-tab="profile" role="tab">👤 My profile</button>
     <button class="tab active" data-tab="companies" role="tab">Companies <span class="count" id="cnt-companies"></span></button>
     <button class="tab" data-tab="jobs" role="tab">Jobs <span class="count" id="cnt-jobs"></span></button>
     <button class="tab" data-tab="discover" role="tab">Discover on the web</button>
@@ -312,13 +319,14 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 </header>
 
 <main>
+  <!-- ================= MY PROFILE ================= -->
+  <section class="page hidden" id="tab-profile"><div id="profileOut"></div></section>
+
   <!-- ================= COMPANIES ================= -->
   <section class="page" id="tab-companies">
     <div class="toolbar">
       <button class="btn filters-btn" id="openFilters">Filters <span class="pill" id="filterCountPill"></span></button>
-      <div class="seg" id="scopeSeg" title="Which database">
-        <button data-v="all" class="on">All</button><button data-v="egypt">🇪🇬 Egypt</button><button data-v="global">🌍 Global</button>
-      </div>
+      <div class="seg" id="scopeSeg" title="Your country (from My profile) or elsewhere"><button data-v="all" class="on">All</button></div>
       <div class="seg" id="fieldSeg" title="Which field">
         <button data-v="all" class="on">All fields</button><button data-v="ai">AI / ML</button><button data-v="robotics">Robotics</button>
       </div>
@@ -364,22 +372,23 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
       </div>
       <div class="card panel">
         <h3>🔎 Search LinkedIn job posts live</h3>
-        <div class="muted small">Reads LinkedIn's public job search through the free Jina reader (no login). Great for Egypt, where few companies use job-board APIs.</div>
+        <div class="muted small">Reads LinkedIn's public job search through the free Jina reader (no login). Great for countries where few companies use job-board APIs.</div>
         <form class="inline-form" id="liForm">
           <input class="input" id="liKeywords" placeholder="Keywords, e.g. machine learning" value="machine learning">
-          <input class="input" id="liLocation" placeholder="Location" value="Egypt" list="locList" style="max-width:150px">
-          <datalist id="locList"><option value="Egypt"><option value="Cairo, Egypt"><option value="Worldwide"><option value="Remote"><option value="United Arab Emirates"><option value="Saudi Arabia"><option value="Germany"><option value="United Kingdom"><option value="United States"></datalist>
+          <input class="input" id="liLocation" placeholder="Location" value="Worldwide" list="locList" style="max-width:150px">
+          <datalist id="locList"></datalist>
           <button class="btn primary" type="submit" id="liBtn">Search</button>
         </form>
+        <div class="actions" id="liSuggest" style="margin-top:8px;align-items:center"></div>
         <div class="muted small" id="liStatus" style="margin-top:6px"></div>
       </div>
     </div>
     <div class="toolbar">
       <input class="input" id="jobQ" placeholder="Filter jobs: title, company, skill, city…" style="flex:1;min-width:200px">
       <select class="select" id="jobSource"><option value="">All sources</option><option value="curated">Curated (verified Dec 2026)</option><option value="ats">Company job boards (live)</option><option value="linkedin">LinkedIn (live)</option></select>
-      <select class="select" id="jobScope"><option value="">Egypt + Global</option><option value="egypt">Egypt</option><option value="global">Global</option></select>
+      <select class="select" id="jobScope"><option value="">Anywhere</option></select>
       <select class="select" id="jobLevel"><option value="">Any level</option><option>Intern</option><option>Entry / new grad</option><option>Mid</option><option>Senior</option><option>Staff / principal</option></select>
-      <label class="fopt" title="Only AI / ML / robotics / embedded-type titles"><input type="checkbox" id="jobRelevant" checked> AI/robotics roles only</label>
+      <label class="fopt" title="AI / ML / robotics / embedded titles, plus the titles and skills in your profile"><input type="checkbox" id="jobRelevant" checked> Relevant roles only</label>
       <label class="fopt"><input type="checkbox" id="jobOpen" checked> Hide closed</label>
       <label class="fopt" title="First seen by your server in the last 7 days"><input type="checkbox" id="jobNew"> New this week</label>
       <label class="fopt" title="Only jobs that match your profile, best first"><input type="checkbox" id="jobMatch"> 🎯 Matches me</label>
@@ -399,7 +408,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   <section class="page hidden" id="tab-discover">
     <div class="card discover-hero">
       <h2>Find companies that aren't in the database yet</h2>
-      <div class="muted">Type a company name, paste a website, or describe what you want (e.g. <i>humanoid robotics startup Egypt</i>). Sources are queried live and combined into candidates you can review and add.</div>
+      <div class="muted">Type a company name, paste a website, or describe what you want (e.g. <i>humanoid robotics startup Berlin</i>). Sources are queried live and combined into candidates you can review and add.</div>
       <form class="inline-form" id="discoverForm">
         <input class="input" id="dq" placeholder="Company name, website URL, or topic…" style="font-size:15px;padding:10px 12px">
         <button class="btn primary" id="discoverBtn" type="submit">Search the web</button>
@@ -449,9 +458,11 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 </div>
 <div class="toast-wrap" id="toasts" aria-live="polite"></div>
 <input type="file" id="importFile" accept=".json,application/json" class="hidden">
+<datalist id="countryList"></datalist>
 
 <script src="data.js"></script>
 <script src="match.js"></script>
+<script src="cv.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

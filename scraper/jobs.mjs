@@ -1,5 +1,23 @@
 // Job scrapers: public ATS boards (Greenhouse / Ashby / Lever / SmartRecruiters) and LinkedIn's public job search.
-import { http, pool, jina, levelFromTitle, isEgyptText, isMenaText, RELEVANT_TITLE, nameKey, now } from './lib.mjs';
+import { http, pool, jina, levelFromTitle, RELEVANT_TITLE, nameKey, now } from './lib.mjs';
+import '../site/match.js';
+const M = globalThis.NemoMatch;
+
+// What the person running this server wants, from their profile (data/store.json): their country and the titles/skills to look for.
+const ENGINEERING = /\b(engineer\w*|developer|scientist|research\w*|programmer|architect|analyst|devops|sre|software|hardware|firmware|data)\b/i;
+export function wants(ctx) {
+  const p = M.normalizeProfile(ctx.store()?.profile);
+  const home = M.homeRe(p);
+  const isHome = (loc) => !!home && home.test(loc || '');
+  return {
+    p, isHome,
+    scope: (loc) => (isHome(loc) ? 'home' : 'global'),
+    // in the domain (AI/robotics), or a title the profile asks for
+    relevant: (title) => RELEVANT_TITLE.test(title) || M.titleWanted(title, p),
+    // keep a posting if it's relevant, or an engineering role in your own country
+    keep: (title, loc) => RELEVANT_TITLE.test(title) || M.titleWanted(title, p) || (isHome(loc) && ENGINEERING.test(title)),
+  };
+}
 
 export const ATS_API = {
   greenhouse: async (slug) => {
@@ -28,35 +46,31 @@ export async function fetchBoard(ats) {
 
 const stamp = (state, key) => { const t = now(); state.seen[key] ||= t; return { firstSeen: state.seen[key], lastSeen: t }; };
 
-// Openings from every company that has a known job board. Keeps AI/robotics roles plus anything located in Egypt / MENA.
+// Openings from every company that has a known job board. Keeps AI/robotics roles, roles your profile asks for,
+// and engineering roles in your country.
 export async function runAtsJobs(ctx) {
+  const W = wants(ctx);
   const companies = ctx.allCompanies().filter((c) => c.ats);
   const jobs = []; const failed = []; const fetched = new Set();
   await pool(companies, 6, async (c) => {
     try {
       const { jobs: list } = await fetchBoard(c.ats); fetched.add(c.id);
       for (const j of list) {
-        const relevant = RELEVANT_TITLE.test(j.title + ' ' + j.team);
-        const mena = isMenaText(j.location);
-        if (!relevant && !mena) continue;
+        if (!W.keep(j.title + ' ' + j.team, j.location)) continue;
+        const relevant = W.relevant(j.title + ' ' + j.team);
         const key = 'ats:' + j.url;
-        jobs.push({ ...j, key, source: 'ats', ats: c.ats, company: c.name, companyId: c.id, levels: levelFromTitle(j.title), scope: isEgyptText(j.location) ? 'egypt' : 'global', status: 'Open', relevant, ...stamp(ctx.state, key) });
+        jobs.push({ ...j, key, source: 'ats', ats: c.ats, company: c.name, companyId: c.id, levels: levelFromTitle(j.title), scope: W.scope(j.location), status: 'Open', relevant, ...stamp(ctx.state, key) });
       }
     } catch (e) { failed.push(`${c.name} (${e.message})`); }
   });
   ctx.live.jobs = [...ctx.live.jobs.filter((j) => j.source !== 'ats'), ...jobs];
   const arch = archiveJobs(ctx.archive, jobs, (a) => a.source === 'ats' && fetched.has(a.companyId));
-  return { ...arch, boards: companies.length, failed: failed.length, failedList: failed.slice(0, 20), jobs: jobs.length, relevant: jobs.filter((j) => j.relevant).length, egypt: jobs.filter((j) => j.scope === 'egypt').length };
+  return { ...arch, boards: companies.length, failed: failed.length, failedList: failed.slice(0, 20), jobs: jobs.length, relevant: jobs.filter((j) => j.relevant).length, inMyCountry: jobs.filter((j) => j.scope === 'home').length };
 }
 
 // ---------- LinkedIn public job search (via Jina reader; LinkedIn rate-limits direct requests) ----------
-export const LINKEDIN_QUERIES = [
-  ['machine learning', 'Egypt'], ['computer vision', 'Egypt'], ['deep learning', 'Egypt'], ['artificial intelligence engineer', 'Egypt'],
-  ['robotics', 'Egypt'], ['embedded software', 'Egypt'], ['data scientist', 'Egypt'], ['NLP', 'Egypt'], ['LLM', 'Egypt'],
-  ['autonomous driving', 'Egypt'], ['ROS', 'Egypt'], ['FPGA', 'Egypt'], ['MLOps', 'Egypt'], ['AI intern', 'Egypt'],
-  ['machine learning engineer', 'United Arab Emirates'], ['machine learning engineer', 'Saudi Arabia'], ['robotics engineer', 'United Arab Emirates'],
-  ['robotics engineer', 'Saudi Arabia'], ['machine learning engineer', 'Worldwide', 'remote'], ['robotics software engineer', 'Worldwide', 'remote'],
-];
+// The searches come from your profile: your own list if you set one, otherwise your target roles in your country + remote.
+export const linkedInQueries = (ctx) => M.deriveSearches(ctx.store()?.profile);
 export function parseLinkedIn(md) {
   return md.split(/\n\*\s+\[/).slice(1).map((chunk) => {
     const tm = chunk.match(/^([^\]]+)\]\((https?:\/\/[^)\s]+)\)/); if (!tm) return null;
@@ -75,9 +89,9 @@ export function agoToDate(s) {
   return new Date(Date.now() - +m[1] * mult).toISOString();
 }
 export async function runLinkedIn(ctx) {
-  const byName = ctx.companyNameIndex();
+  const byName = ctx.companyNameIndex(); const W = wants(ctx); const queries = linkedInQueries(ctx);
   const found = new Map(); let requests = 0, errors = 0;
-  for (const [kw, loc, remote] of LINKEDIN_QUERIES) {
+  for (const { keywords: kw, location: loc = '', remote } of queries) {
     for (const start of [0, 10]) {
       const url = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${encodeURIComponent(kw)}&location=${encodeURIComponent(loc)}&f_TPR=r2592000${remote ? '&f_WT=2' : ''}&start=${start}`;
       let rows = [];
@@ -85,7 +99,7 @@ export async function runLinkedIn(ctx) {
       for (const r of rows) {
         const key = 'li:' + r.url; if (found.has(key)) continue;
         const c = byName.get(nameKey(r.company));
-        found.set(key, { ...r, key, source: 'linkedin', companyId: c?.id || '', scope: isEgyptText(r.location) ? 'egypt' : 'global', levels: levelFromTitle(r.title), status: 'Open', team: r.flags, relevant: RELEVANT_TITLE.test(r.title), postedAt: agoToDate(r.posted), query: `${kw} · ${loc}`, ...stamp(ctx.state, key) });
+        found.set(key, { ...r, key, source: 'linkedin', companyId: c?.id || '', scope: W.scope(r.location), levels: levelFromTitle(r.title), status: 'Open', team: r.flags, relevant: W.relevant(r.title), postedAt: agoToDate(r.posted), query: `${kw} · ${loc}`, ...stamp(ctx.state, key) });
       }
       if (rows.length < 10) break;
     }
@@ -96,7 +110,7 @@ export async function runLinkedIn(ctx) {
   ctx.live.jobs = [...ctx.live.jobs.filter((j) => j.source !== 'linkedin'), ...found.values(), ...old];
   // LinkedIn has no "closed" signal: a post not seen for 30 days is marked closed in the archive (it is never deleted)
   const arch = archiveJobs(ctx.archive, [...found.values()], (a) => a.source === 'linkedin' && Date.parse(a.lastSeen) < cutoff);
-  return { ...arch, queries: LINKEDIN_QUERIES.length, requests, errors, newPosts: found.size, kept: old.length };
+  return { ...arch, queries: queries.length, requests, errors, newPosts: found.size, kept: old.length };
 }
 
 // ---------- permanent archive: every posting ever seen, never deleted ----------

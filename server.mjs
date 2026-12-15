@@ -2,7 +2,8 @@
 // find_nemo server — serves the app on this laptop and keeps the data fresh while it runs.
 //   node server.mjs                 start the server + scheduler (http://localhost:8787)
 //   node server.mjs --run <task>    run one task now and exit (yc, wikidata, probe, jobs_ats, linkedin, signal, links, match, describe)
-// Env: PORT (8787), HOST (127.0.0.1; use 0.0.0.0 to open it to your home network), JINA_API_KEY (optional, faster scraping)
+// Env: PORT (8787), HOST (127.0.0.1; use 0.0.0.0 to open it to your home network), JINA_API_KEY (optional, faster scraping),
+//      GIT_SNAPSHOT=1 (optional: commit the scraped data to your local git clone once a day)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +11,7 @@ import zlib from 'node:zlib';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readJson, writeJson, nameKey, hostOf, now, SOCIAL_OR_AGGREGATOR } from './scraper/lib.mjs';
-import { runAtsJobs, runLinkedIn } from './scraper/jobs.mjs';
+import { runAtsJobs, runLinkedIn, linkedInQueries } from './scraper/jobs.mjs';
 import { runHiringSignal, runYC, runWikidata } from './scraper/discover.mjs';
 import { runAtsProbe, runLinkCheck } from './scraper/maintain.mjs';
 import { runMatch, runDescribe, EMPTY_SAVED, profileKey } from './scraper/saved.mjs';
@@ -100,7 +101,7 @@ const TASKS = [
   { name: 'wikidata', label: 'Wikidata companies', every: 7 * 24 * H, run: runWikidata },
   { name: 'probe', label: 'Find job boards for companies', every: 1 * H, run: runAtsProbe },
   { name: 'jobs_ats', label: 'Live openings from job boards', every: 6 * H, run: runAtsJobs },
-  { name: 'linkedin', label: 'LinkedIn job searches', every: 12 * H, run: runLinkedIn, then: 'signal' },
+  { name: 'linkedin', label: 'LinkedIn searches from my profile', every: 12 * H, run: runLinkedIn, then: 'signal' },
   { name: 'signal', label: 'New companies from hiring signals', every: 12 * H, run: runHiringSignal },
   { name: 'links', label: 'Website & careers link check', every: 7 * 24 * H, run: runLinkCheck },
   { name: 'match', label: 'Auto-save matches for my profile', every: 6 * H, run: runMatch },
@@ -163,14 +164,15 @@ function due() {
     if (!r || Date.now() - Date.parse(r.finishedAt) > wait) enqueue(t.name);
   }
 }
-// Once a day, commit the scraped data to the local git repo (history of how the database grows). Personal data is git-ignored.
+// Opt-in (GIT_SNAPSHOT=1): once a day, commit the scraped data to your local git clone (a history of how the database grows).
+// Personal data is never committed. Don't push these commits to a public fork: the data reflects your own searches.
 let lastSnapshot = state.lastSnapshot || '';
 function snapshotToGit() {
   const day = now().slice(0, 10);
-  if (lastSnapshot === day || !fs.existsSync(path.join(ROOT, '.git'))) return;
+  if (process.env.GIT_SNAPSHOT !== '1' || lastSnapshot === day || !fs.existsSync(path.join(ROOT, '.git'))) return;
   lastSnapshot = state.lastSnapshot = day;
   const s = live.stats;
-  execFile('git', ['add', 'data/live.json', 'data/jobs_archive.json'], { cwd: ROOT }, (e) => {
+  execFile('git', ['add', '-f', 'data/live.json', 'data/jobs_archive.json'], { cwd: ROOT }, (e) => {
     if (e) return log('git add failed: ' + e.message);
     execFile('git', ['commit', '-q', '-m', `data: ${day} — ${s.companies} companies (${s.discovered} discovered), ${s.jobs} live jobs`], { cwd: ROOT }, (e2, out, err) => log(e2 ? 'git snapshot skipped: ' + (err || e2.message).trim().split('\n')[0] : `git snapshot committed for ${day}`));
   });
@@ -239,6 +241,11 @@ const server = http.createServer(async (req, res) => {
         const starredNew = Object.keys(body.savedJobs || {}).some((k) => !saved.jobs[k]);
         if (profileKey(body.profile) !== profileKey(prev.profile) || starredNew || Object.keys(body.savedJobs || {}).length !== Object.keys(prev.savedJobs || {}).length) enqueue('match');
         if (starredNew) enqueue('describe');
+        // a new CV / profile changes what gets scraped: new LinkedIn searches, which postings are kept, local companies
+        const pick = (st, f) => JSON.stringify(f(st || {}));
+        if (pick(body, (s) => linkedInQueries({ store: () => s })) !== pick(prev, (s) => linkedInQueries({ store: () => s }))) enqueue('linkedin');
+        if (pick(body.profile, (p) => [p.roles, p.skills, p.home]) !== pick(prev.profile, (p) => [p.roles, p.skills, p.home])) enqueue('jobs_ats');
+        if (pick(body.profile, (p) => p.home?.country || '') !== pick(prev.profile, (p) => p.home?.country || '')) enqueue('wikidata');
         return send(req, res, 200, { ok: true, rev: body.rev });
       }
     }

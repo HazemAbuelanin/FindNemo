@@ -17,7 +17,7 @@ const snapshot = (c) => Object.fromEntries(Object.entries(c).filter(([k]) => !SN
 
 export async function runMatch(ctx) {
   const store = ctx.store() || {};
-  const p = { ...M.DEFAULT_PROFILE, ...(store.profile || {}) };
+  const p = M.normalizeProfile(store.profile);
   const saved = ctx.saved; const t = now();
   const manual = store.savedJobs || {};
   let newCompanies = [], newJobs = [];
@@ -80,5 +80,7 @@ export async function runDescribe(ctx, { max = 30, maxLinkedIn = 10 } = {}) {
 function notify(companies, jobs) {
   const title = `Find Nemo: ${[jobs.length && `${jobs.length} new matching job${jobs.length > 1 ? 's' : ''}`, companies.length && `${companies.length} new compan${companies.length > 1 ? 'ies' : 'y'}`].filter(Boolean).join(', ')}`;
   const body = [...jobs.slice(0, 4), ...companies.slice(0, 2)].join('\n');
-  execFile('notify-send', ['-a', 'Find Nemo', '-i', 'applications-science', title, body], () => {});
+  // Linux (notify-send) and macOS (osascript); elsewhere the log and the app show new matches
+  if (process.platform === 'darwin') execFile('osascript', ['-e', `display notification ${JSON.stringify(body.replace(/\n/g, ' · '))} with title ${JSON.stringify(title)}`], () => {});
+  else if (process.platform === 'linux') execFile('notify-send', ['-a', 'Find Nemo', '-i', 'applications-science', title, body], () => {});
 }
