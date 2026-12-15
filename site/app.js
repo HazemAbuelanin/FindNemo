@@ -183,11 +183,11 @@ function rebuildCompanies() {
   const P = SERVER?.patches || {};
   const prep = (c) => { if (P[c.id]) c = { ...c, ...P[c.id] }; return S.edits[c.id] ? { ...c, ...S.edits[c.id], edited: true } : c; };
   const base = D.companies.filter((c) => !S.hidden[c.id]).map(prep);
-  const disc = (SERVER?.discovered || []).filter((c) => !S.hidden[c.id]).map((c) => prep({ ...BLANK, ...c }));
+  const disc = (SERVER?.discovered || []).filter((c) => !S.hidden[c.id] && !NM.isExcludedCompany(c)).map((c) => prep({ ...BLANK, ...c }));
   const custom = S.custom.map((c) => ({ ...BLANK, ...c, custom: true }));
   // auto-saved companies stay even if their source later drops them
   const have = new Set([...base, ...disc, ...custom].map((c) => c.id));
-  const kept = Object.values(SAVED?.companies || {}).filter((x) => x.snapshot && !have.has(x.id) && !S.hidden[x.id]).map((x) => prep({ ...BLANK, ...x.snapshot, archived: true }));
+  const kept = Object.values(SAVED?.companies || {}).filter((x) => x.snapshot && !have.has(x.id) && !S.hidden[x.id] && !NM.isExcludedCompany(x.snapshot)).map((x) => prep({ ...BLANK, ...x.snapshot, archived: true }));
   COMPANIES = [...custom, ...base, ...disc, ...kept];
   const prof = HAS_PROFILE() ? PROFILE() : null;
   COMPANIES.forEach((c) => { c._m = prof ? NM.scoreCompany(c, prof) : null; });
@@ -692,7 +692,7 @@ function allJobs() {
   const server = SERVER?.jobs || []; const have = new Set(server.map((j) => j.key));
   const out = [...curated, ...server, ...(LIVE.ats.jobs || []).filter((j) => !have.has(j.key)), ...(LIVE.li.jobs || []).filter((j) => !have.has(j.key))];
   if (ARCHIVE && $('#jobArchive')?.checked) { const seen = new Set(out.map((j) => j.key)); for (const a of Object.values(ARCHIVE.jobs)) if (!seen.has(a.key)) out.push({ ...a, archived: true }); }
-  return out;
+  return out.filter((j) => !NM.isExcludedJob(j)).map((j) => (j.company && NM.cleanOrgName(j.company) !== j.company ? { ...j, company: NM.cleanOrgName(j.company) } : j));
 }
 const savedJobOf = (k) => S.savedJobs[k] || SAVED?.jobs[k];
 const isNewJob = (j, days = 7) => j.firstSeen && Date.parse(j.firstSeen) > Date.now() - days * 864e5;

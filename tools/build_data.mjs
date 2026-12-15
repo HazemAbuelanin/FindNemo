@@ -1,6 +1,7 @@
 // Merges the 4 original datasets into one normalized dataset for the combined app.
 // Usage: node build_data.mjs <raw.json from extract_sources.mjs> <out data.js> [fixlog.md]
 import fs from 'node:fs';
+import { excludeFromDataset } from './exclude.mjs';
 
 const [rawPath, outPath, logPath] = process.argv.slice(2);
 const R = JSON.parse(fs.readFileSync(rawPath, 'utf8'));
@@ -164,17 +165,17 @@ const COUNTRY_ALIASES = {
   ch: 'Switzerland', se: 'Sweden', at: 'Austria', de: 'Germany', fr: 'France', nl: 'Netherlands', dk: 'Denmark', no: 'Norway', fi: 'Finland',
   korea: 'South Korea', 'south korea': 'South Korea', seoul: 'South Korea', 'hong kong': 'Hong Kong', prc: 'China', shanghai: 'China', beijing: 'China', shenzhen: 'China', hangzhou: 'China',
   tokyo: 'Japan', singapore: 'Singapore', bengaluru: 'India', bangalore: 'India', toronto: 'Canada', montreal: 'Canada', on: 'Canada', qc: 'Canada', bc: 'Canada', ab: 'Canada',
-  'tel aviv': 'Israel', london: 'United Kingdom', paris: 'France', munich: 'Germany', zurich: 'Switzerland', berlin: 'Germany', amsterdam: 'Netherlands', eindhoven: 'Netherlands',
+  london: 'United Kingdom', paris: 'France', munich: 'Germany', zurich: 'Switzerland', berlin: 'Germany', amsterdam: 'Netherlands', eindhoven: 'Netherlands',
   'san francisco': 'United States', 'new york': 'United States', 'mountain view': 'United States', 'menlo park': 'United States', redmond: 'United States', seattle: 'United States',
   'palo alto': 'United States', boston: 'United States', pittsburgh: 'United States', 'santa clara': 'United States', austin: 'United States',
   türkiye: 'Turkey', turkiye: 'Turkey', istanbul: 'Turkey', ankara: 'Turkey',
   cairo: 'Egypt', giza: 'Egypt', alexandria: 'Egypt', taipei: 'Taiwan', hsinchu: 'Taiwan', 'czech republic': 'Czechia', czechia: 'Czechia', 'the netherlands': 'Netherlands',
 };
-const KNOWN_COUNTRIES = new Set(['United States', 'United Kingdom', 'Germany', 'France', 'Switzerland', 'Canada', 'China', 'Japan', 'South Korea', 'India', 'Singapore', 'Israel', 'UAE', 'Saudi Arabia', 'Qatar', 'Egypt', 'Netherlands', 'Sweden', 'Denmark', 'Norway', 'Finland', 'Austria', 'Italy', 'Spain', 'Belgium', 'Ireland', 'Poland', 'Czechia', 'Estonia', 'Portugal', 'Taiwan', 'Hong Kong', 'Australia', 'New Zealand', 'Brazil', 'Mexico', 'Argentina', 'Chile', 'Colombia', 'Nigeria', 'Kenya', 'South Africa', 'Morocco', 'Tunisia', 'Rwanda', 'Ghana', 'Ethiopia', 'Turkey', 'Greece', 'Luxembourg', 'Hungary', 'Romania', 'Ukraine', 'Lithuania', 'Slovenia', 'Jordan', 'Oman', 'Bahrain', 'Kuwait', 'Vietnam', 'Thailand', 'Malaysia', 'Indonesia', 'Philippines', 'Pakistan', 'Bangladesh', 'Iceland', 'Croatia', 'Serbia', 'Bulgaria', 'Slovakia', 'Latvia', 'Cyprus', 'Malta', 'Uruguay', 'Peru']);
+const KNOWN_COUNTRIES = new Set(['United States', 'United Kingdom', 'Germany', 'France', 'Switzerland', 'Canada', 'China', 'Japan', 'South Korea', 'India', 'Singapore', 'UAE', 'Saudi Arabia', 'Qatar', 'Egypt', 'Netherlands', 'Sweden', 'Denmark', 'Norway', 'Finland', 'Austria', 'Italy', 'Spain', 'Belgium', 'Ireland', 'Poland', 'Czechia', 'Estonia', 'Portugal', 'Taiwan', 'Hong Kong', 'Australia', 'New Zealand', 'Brazil', 'Mexico', 'Argentina', 'Chile', 'Colombia', 'Nigeria', 'Kenya', 'South Africa', 'Morocco', 'Tunisia', 'Rwanda', 'Ghana', 'Ethiopia', 'Turkey', 'Greece', 'Luxembourg', 'Hungary', 'Romania', 'Ukraine', 'Lithuania', 'Slovenia', 'Jordan', 'Oman', 'Bahrain', 'Kuwait', 'Vietnam', 'Thailand', 'Malaysia', 'Indonesia', 'Philippines', 'Pakistan', 'Bangladesh', 'Iceland', 'Croatia', 'Serbia', 'Bulgaria', 'Slovakia', 'Latvia', 'Cyprus', 'Malta', 'Uruguay', 'Peru']);
 const REGION_OF = (c) => {
   if (['United States', 'Canada'].includes(c)) return 'North America';
   if (['Brazil', 'Mexico', 'Argentina', 'Chile', 'Colombia', 'Uruguay', 'Peru'].includes(c)) return 'Latin America';
-  if (['UAE', 'Saudi Arabia', 'Qatar', 'Israel', 'Jordan', 'Oman', 'Bahrain', 'Kuwait', 'Turkey'].includes(c)) return 'Middle East';
+  if (['UAE', 'Saudi Arabia', 'Qatar', 'Jordan', 'Oman', 'Bahrain', 'Kuwait', 'Turkey'].includes(c)) return 'Middle East';
   if (['Egypt', 'Nigeria', 'Kenya', 'South Africa', 'Morocco', 'Tunisia', 'Rwanda', 'Ghana', 'Ethiopia'].includes(c)) return 'Africa';
   if (['China', 'Japan', 'South Korea', 'India', 'Singapore', 'Taiwan', 'Hong Kong', 'Australia', 'New Zealand', 'Vietnam', 'Thailand', 'Malaysia', 'Indonesia', 'Philippines', 'Pakistan', 'Bangladesh'].includes(c)) return 'Asia-Pacific';
   if (KNOWN_COUNTRIES.has(c)) return 'Europe';
@@ -418,7 +419,8 @@ const reference = {
 companies.sort((a, b) => a.name.localeCompare(b.name));
 const data = { version: 1, builtAt: new Date().toISOString().slice(0, 10), dataAsOf: 'Dec 2026', companies, jobs, reference,
   sourceCounts: { egai: R.egAi.PRIMARY_COMPANIES_RAW.length + R.egAi.SECONDARY_COMPANIES_RAW.length + R.egAi.RESEARCH_ORGS.length, egrob: R.egRob.CORE_ENTITIES.length, glai: R.glAi.DEFAULT_COMPANIES.length, glrob: R.glRob.BASE_COMPANIES.length } };
-fs.writeFileSync(outPath, '/* Generated by tools/build_data.mjs — combined Hunting DB dataset */\nwindow.HUNT_DATA = ' + JSON.stringify(data) + ';\n');
+const { data: kept } = excludeFromDataset(data); // places and organisations the app leaves out (site/match.js)
+fs.writeFileSync(outPath, '/* Generated by tools/build_data.mjs — combined Hunting DB dataset */\nwindow.HUNT_DATA = ' + JSON.stringify(kept) + ';\n');
 
 const count = (arr, f) => Object.entries(arr.reduce((m, x) => { [].concat(f(x)).forEach((k) => (m[k] = (m[k] || 0) + 1)); return m; }, {})).sort((a, b) => b[1] - a[1]);
 const summary = [

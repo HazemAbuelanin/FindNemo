@@ -37,6 +37,25 @@ function seedArchive() { // first start: put the jobs we already have into the a
   for (const j of live.jobs) archive.jobs[j.key] = { ...j, status: 'Open' };
 }
 seedArchive();
+// Drop the places and organisations the app leaves out (site/match.js → EXCLUDED_PLACE / EXCLUDED_ORG) from everything the
+// server keeps: discovered companies, live jobs, the archive and saved matches. Runs at start and after every task.
+function purgeExcluded() {
+  const M = globalThis.NemoMatch; const gone = new Set(state.excludedIds || []); let n = 0;
+  live.discovered = live.discovered.filter((c) => { if (!M.isExcludedCompany(c)) return true; gone.add(c.id); n++; return false; })
+    .map((c) => (c.locations && M.isExcludedPlace(c.locations) ? { ...c, locations: M.scrubPlaces(c.locations) } : c));
+  const badJob = (j) => !j || M.isExcludedJob(j) || gone.has(j.companyId);
+  const before = live.jobs.length; live.jobs = live.jobs.filter((j) => !badJob(j)); n += before - live.jobs.length;
+  const fixName = (j) => { if (j && j.company) { const c = M.cleanOrgName(j.company); if (c !== j.company) j.company = c; } };
+  live.jobs.forEach(fixName); Object.values(archive.jobs).forEach(fixName); Object.values(saved.jobs).forEach((x) => fixName(x.job));
+  for (const id of Object.keys(live.patches)) if (gone.has(id) || M.isExcludedOrg(id.replace(/-/g, ' '))) delete live.patches[id];
+  for (const [k, j] of Object.entries(archive.jobs)) if (badJob(j)) { delete archive.jobs[k]; n++; }
+  for (const [k, x] of Object.entries(saved.jobs)) if (badJob(x.job)) { delete saved.jobs[k]; n++; }
+  for (const [k, x] of Object.entries(saved.dismissed.jobs)) if (x.item && badJob(x.item.job)) delete saved.dismissed.jobs[k];
+  for (const [k, x] of Object.entries(saved.companies)) if (gone.has(k) || (x.snapshot && M.isExcludedCompany(x.snapshot))) { gone.add(k); delete saved.companies[k]; n++; }
+  state.excludedIds = [...gone];
+  if (n) { LIVE_CACHE = ARCH_CACHE = null; log(`left out ${n} excluded companies / jobs`); }
+  return n;
+}
 const LOG = [];
 function log(msg) {
   const line = `${new Date().toISOString().replace('T', ' ').slice(0, 19)}  ${msg}`;
@@ -142,6 +161,7 @@ async function pump() {
   running = name; const startedAt = now(); log(`▶ ${t.label}`);
   try {
     const result = await t.run(ctx);
+    purgeExcluded();
     state.runs[name] = { startedAt, finishedAt: now(), ok: true, result };
     log(`✓ ${t.label}: ${JSON.stringify(result).slice(0, 400)}`);
     if (t.then) enqueue(t.then);
@@ -263,7 +283,7 @@ const STARTED = now();
 const LOCK = path.join(DATA, 'run.lock');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const lockHolder = () => { try { const pid = +fs.readFileSync(LOCK, 'utf8'); return pid && pid !== process.pid && alive(pid) ? pid : 0; } catch { return 0; } };
-const reload = () => { Object.assign(live, readJson(F.live, live)); Object.assign(state, readJson(F.state, state)); Object.assign(archive, readJson(F.archive, archive)); Object.assign(saved, readJson(F.saved, saved)); seedArchive(); LIVE_CACHE = ARCH_CACHE = null; };
+const reload = () => { Object.assign(live, readJson(F.live, live)); Object.assign(state, readJson(F.state, state)); Object.assign(archive, readJson(F.archive, archive)); Object.assign(saved, readJson(F.saved, saved)); seedArchive(); LIVE_CACHE = ARCH_CACHE = null; purgeExcluded(); };
 const runOnce = process.argv.indexOf('--run');
 if (runOnce > -1) {
   const name = process.argv[runOnce + 1]; const t = TASKS.find((x) => x.name === name);

@@ -17,7 +17,7 @@
     ['Qatar', '🇶🇦', 'mena', 'qatar|doha'], ['Kuwait', '🇰🇼', 'mena', 'kuwait'], ['Bahrain', '🇧🇭', 'mena', 'bahrain|manama'],
     ['Oman', '🇴🇲', 'mena', '\\boman\\b|muscat'], ['Jordan', '🇯🇴', 'mena', 'jordan|amman'], ['Lebanon', '🇱🇧', 'mena', 'lebanon|beirut'],
     ['Morocco', '🇲🇦', 'mena', 'morocco|casablanca|rabat'], ['Tunisia', '🇹🇳', 'mena', 'tunisia|tunis\\b'], ['Algeria', '🇩🇿', 'mena', 'algeria|algiers'],
-    ['Turkey', '🇹🇷', 'mena', 'turkey|türkiye|turkiye|istanbul|ankara|izmir'], ['Israel', '🇮🇱', 'mena', 'israel|tel aviv|haifa|jerusalem'],
+    ['Turkey', '🇹🇷', 'mena', 'turkey|türkiye|turkiye|istanbul|ankara|izmir'],
     ['Pakistan', '🇵🇰', 'asia', 'pakistan|karachi|lahore|islamabad'],
     ['Nigeria', '🇳🇬', 'africa', 'nigeria|lagos|abuja'], ['Kenya', '🇰🇪', 'africa', 'kenya|nairobi'], ['South Africa', '🇿🇦', 'africa', 'south africa|johannesburg|cape town|pretoria'],
     ['Ghana', '🇬🇭', 'africa', 'ghana|accra'], ['Rwanda', '🇷🇼', 'africa', 'rwanda|kigali'], ['Ethiopia', '🇪🇹', 'africa', 'ethiopia|addis ababa'],
@@ -224,6 +224,23 @@
     return out.slice(0, 16);
   }
 
+  // Places and organisations the app leaves out entirely: never listed, scored, saved or searched.
+  const EXCLUDED_PLACE = /\bisrael\b|tel[\s-]*aviv|\bhaifa\b|jerusalem|herzliya|petah[\s-]*tikva|ra.?anana|netanya|rehovot|yokneam|ramat[\s-]*gan|hod[\s-]*hasharon|kfar[\s-]*saba|rosh[\s-]*ha.?ayin|modi.?in|be.?er[\s-]*sheva|beersheba|caesarea|\bmatam\b/i;
+  const EXCLUDED_ORG = /^(mobileye|ai21( labs)?|aidoc|arbe( robotics)?|decart|hailo|innoviz( technologies)?|israel aerospace industries.*|iai|elta|percepto|robotican|d-id|mdalgorithms.*|apply design|conntour)$/i;
+  const orgKey = (n) => String(n || '').replace(/\(.*?\)/g, '').replace(/\b(inc|ltd|llc|corp|corporation|co)\b\.?/gi, '').replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
+  const isExcludedOrg = (name) => EXCLUDED_ORG.test(orgKey(name));
+  const isExcludedPlace = (t) => EXCLUDED_PLACE.test(String(t || ''));
+  // a company is left out when it is based there (its country or first HQ), or is a listed organisation
+  const isExcludedCompany = (c) => !!c && (c.country === 'Israel' || isExcludedOrg(c.name) || (c.aliases || []).some(isExcludedOrg)
+    || (!c.country && isExcludedPlace(String(c.hq || '').split(/\s\/\s|;|\(/)[0])));
+  // a job is left out when any of its locations is there, or its employer is left out
+  const isExcludedJob = (j) => !!j && (isExcludedPlace(j.location) || isExcludedOrg(j.company));
+  // drop a bracketed mention of a left-out organisation from a name, e.g. "Microchip Technology (incl. Hailo)" → "Microchip Technology"
+  const cleanOrgName = (n) => String(n || '').replace(/\s*\((?:incl\.?\s*)?([^)]*)\)/gi, (m, inner) => (isExcludedOrg(inner) ? '' : m));
+  // strip those places from a company's office list, e.g. "US, Israel, India" → "US, India"
+  const scrubPlaces = (t) => String(t || '').split(/\s*[,;·]\s*(?![^()]*\))/).filter((x) => !isExcludedPlace(x)).join(', ');
+
   root.NemoMatch = { DEFAULT_PROFILE, PLACES, LEVELS, COUNTRIES, FIELD_RE, countryByName, homeRe, homeLabel, normalizeProfile, placesOf, placeLabel, isHomeCompany,
-    hasProfile: has, scoreCompany, scoreJob, termRe, roleHits, titleWanted, deriveSearches, DEFAULT_SEARCHES };
+    hasProfile: has, scoreCompany, scoreJob, termRe, roleHits, titleWanted, deriveSearches, DEFAULT_SEARCHES,
+    isExcludedPlace, isExcludedOrg, isExcludedCompany, isExcludedJob, scrubPlaces, cleanOrgName };
 })(typeof window !== 'undefined' ? window : globalThis);
