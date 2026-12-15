@@ -232,6 +232,8 @@ const server = http.createServer(async (req, res) => {
         if (!isLocal(req)) return send(req, res, 403, { error: 'Only allowed from this computer' });
         const body = JSON.parse(await readBody(req)); if (typeof body !== 'object' || !body) throw new Error('bad body');
         const prev = personalStore() || {};
+        // a tab opened before the profile was set doesn't know it: never let it wipe the profile
+        if (body.profile === undefined && prev.profile) body.profile = prev.profile;
         writeJson(F.store, body);
         // a new profile or newly starred jobs → match / fetch posting text now
         const starredNew = Object.keys(body.savedJobs || {}).some((k) => !saved.jobs[k]);

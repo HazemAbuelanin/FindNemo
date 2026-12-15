@@ -18,7 +18,7 @@
     ai: /\b(ai|a\.i\.|ml|mle|machine learning|deep learning|data scien\w*|llms?|nlp|genai|generative|computer vision|vision|perception|speech|neural|applied scientist|research scientist|mlops|inference)\b/i,
     robotics: /\b(robot\w*|ros2?|autonom\w*|embedded|firmware|mechatronic\w*|slam|motion planning|controls?|drone|uav|adas|autosar|lidar|humanoid|manipulation|fpga|plc|automation)\b/i,
   };
-  const NONTECH = /\b(sales|account (manager|executive)|business development|marketing|recruit\w*|talent acquisition|\bhr\b|human resources|policy|legal|counsel|finance|accountant|customer success|support specialist|designer|copywriter|annotation|labell?ing|data entry|office|administrative|procurement|partnerships?)\b/i;
+  const NONTECH = /\b(sales|account (manager|executive)|business development|marketing|recruit\w*|talent acquisition|\bhr\b|human resources|policy|legal|counsel|finance|accountant|customer success|support specialist|designer|copywriter|annotation|labell?ing|data entry|office|administrative|procurement|partnerships?|technician|ecosystem development)\b/i;
   const titleLevel = (t) => { t = String(t || '').toLowerCase();
     if (/\bintern|internship|co-op|apprentice/.test(t)) return ['Intern'];
     if (/new grad|graduate|junior|\bjr\b|entry|early career|trainee/.test(t)) return ['Entry / new grad'];
