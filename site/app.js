@@ -1467,7 +1467,7 @@ function importBackup(file) {
   rd.onload = () => {
     try {
       const p = JSON.parse(rd.result);
-      if (p.app !== 'hunting-db') throw new Error('Not a Hunting DB backup');
+      if (p.app !== 'hunting-db') throw new Error('Not a Find Nemo backup');
       if (p.profile && !HAS_PROFILE()) S.profile = p.profile;
       S.tracker = { ...S.tracker, ...(p.tracker || {}) }; S.edits = { ...S.edits, ...(p.edits || {}) }; S.hidden = { ...S.hidden, ...(p.hidden || {}) }; S.savedJobs = { ...S.savedJobs, ...(p.savedJobs || {}) };
       const ids = new Set(S.custom.map((c) => c.id)); (p.custom || []).forEach((c) => { if (!ids.has(c.id)) S.custom.push(c); });
