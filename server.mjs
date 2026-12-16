@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // find_nemo server — serves the app on this laptop and keeps the data fresh while it runs.
 //   node server.mjs                 start the server + scheduler (http://localhost:8787)
+//   node server.mjs --open          the same, and open the app in your browser (if it's already running, just open it)
 //   node server.mjs --run <task>    run one task now and exit (yc, wikidata, probe, jobs_ats, linkedin, signal, links, match, describe)
 // Env: PORT (8787), HOST (127.0.0.1; use 0.0.0.0 to open it to your home network), JINA_API_KEY (optional, faster scraping),
 //      GIT_SNAPSHOT=1 (optional: commit the scraped data to your local git clone once a day)
@@ -8,7 +9,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readJson, writeJson, nameKey, hostOf, now, SOCIAL_OR_AGGREGATOR, FOCUS_RULES, mergeCrossSourceJobs } from './scraper/lib.mjs';
 import { runAtsJobs, runLinkedIn, linkedInQueries, fetchDescription } from './scraper/jobs.mjs';
@@ -26,6 +27,19 @@ const F = { live: path.join(DATA, 'live.json'), state: path.join(DATA, 'state.js
 const PORT = +process.env.PORT || 8787;
 const HOST = process.env.HOST || '127.0.0.1';
 const H = 3600e3;
+const OPEN = process.argv.includes('--open');
+const APP_URL = `http://localhost:${PORT}/`;
+
+// open a URL in the default browser, on Windows, macOS, Linux and WSL
+function openBrowser(url) {
+  const wsl = process.platform === 'linux' && /microsoft/i.test(fs.existsSync('/proc/version') ? fs.readFileSync('/proc/version', 'utf8') : '');
+  const [cmd, args, verbatim] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url], true]
+    : process.platform === 'darwin' ? ['open', [url]]
+    : wsl ? ['cmd.exe', ['/c', 'start', '""', url], true]
+    : ['xdg-open', [url]];
+  const fallback = () => console.log(`Open ${url} in your browser.`);
+  try { const c = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: !!verbatim }); c.on('error', fallback); c.unref(); } catch { fallback(); }
+}
 
 // ------------------------------------------------------------------ data
 const BASE = (() => { const t = fs.readFileSync(path.join(SITE, 'data.js'), 'utf8'); return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); })();
@@ -352,10 +366,21 @@ if (runOnce > -1) {
   t.run(ctx).then((r) => { state.runs[name] = { startedAt: new Date(t0).toISOString(), finishedAt: now(), ok: true, result: r }; save(); unlock(); console.log(JSON.stringify(r, null, 1)); process.exit(0); })
     .catch((e) => { unlock(); console.error(e); process.exit(1); });
 } else {
+  // started twice (a launcher while the background service runs): open the running one instead of failing on the port
+  const already = await fetch(`http://127.0.0.1:${PORT}/api/status`, { signal: AbortSignal.timeout(2000) }).then((r) => (r.ok ? r.json() : null)).then((j) => !!j?.server, () => false);
+  if (already) { console.log(`Find Nemo is already running → ${APP_URL}`); if (OPEN) openBrowser(APP_URL); process.exit(0); }
   fs.mkdirSync(DATA, { recursive: true });
   while (lockHolder()) { console.log(`waiting for --run (pid ${lockHolder()}) to finish…`); await new Promise((r) => setTimeout(r, 5000)); }
   reload();
-  server.listen(PORT, HOST, () => log(`find_nemo is running → http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}  (${BASE.companies.length} base + ${live.discovered.length} discovered companies, ${live.jobs.length} live jobs)`));
+  server.on('error', (e) => {
+    if (e.code !== 'EADDRINUSE') throw e;
+    console.error(`Port ${PORT} is already used by another program. Start Find Nemo on a free port by setting the PORT environment variable, e.g. PORT=8788.`);
+    process.exit(1);
+  });
+  server.listen(PORT, HOST, () => {
+    log(`find_nemo is running → http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}  (${BASE.companies.length} base + ${live.discovered.length} discovered companies, ${live.jobs.length} live jobs)`);
+    if (OPEN) { openBrowser(APP_URL); console.log(`\nFind Nemo is open in your browser at ${APP_URL}\nKeep this window open while you use it. Close it, or press Ctrl+C, to stop.\n`); }
+  });
   setTimeout(due, 15000); setInterval(due, 60000);
   const bye = () => { log('shutting down'); try { writeJson(F.live, live); writeJson(F.state, state); writeJson(F.archive, archive); writeJson(F.saved, saved); } catch { } process.exit(0); };
   process.on('SIGTERM', bye); process.on('SIGINT', bye);

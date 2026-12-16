@@ -48,26 +48,39 @@ It ships with a curated seed database of about 500 AI/ML and robotics companies 
 
 ## Quick start
 
+**1. Download** — [**Download ZIP**](https://github.com/HazemAbuelanin/FindNemo/archive/refs/heads/main.zip) and unzip it, or clone it:
+
 ```bash
 git clone https://github.com/HazemAbuelanin/FindNemo.git
-cd FindNemo
-node server.mjs
 ```
 
-Open http://localhost:8787. The first page is **My profile**:
+**2. Launch** — the app opens in your browser at http://localhost:8787:
+
+| | |
+|---|---|
+| **Windows** | Double-click **`start-windows.cmd`** |
+| **macOS** | Double-click **`start-macos.command`**. The first time, macOS may block it because it was downloaded: right-click it and choose **Open** (on macOS 15 and later: **System Settings → Privacy & Security → Open Anyway**). |
+| **Linux** | Run **`./start-linux.sh`** |
+| **Any terminal** | `npm start` (or `node server.mjs --open`) |
+
+Find Nemo needs [Node.js](https://nodejs.org) 18 or newer, and nothing else. If it's missing, the launcher offers to install it (winget on Windows, Homebrew on macOS) or opens the download page. Keep the window that opens while you use the app; close it to stop Find Nemo. Launching it again while it runs just opens the app.
+
+**3. Set up your profile.** The first page is **My profile**:
 
 1. Drop in your CV (PDF, Word `.docx`, text, Markdown or [JSON Resume](https://jsonresume.org)), or paste its text. A LinkedIn profile saved as PDF works too.
 2. Check what it found: the job titles you're after, skills, focus areas, years of experience and levels, and your country. Change anything, then **Save profile**.
 3. The server starts searching for you right away. Results show up in every tab as they arrive.
 
-On Linux you can install Find Nemo as a background service that starts at login:
+### Run it in the background (Linux)
+
+To have Find Nemo start at login and keep searching without a window open:
 
 ```bash
-./scripts/install.sh      # systemd user service + an app-menu entry
+./scripts/install.sh      # systemd user service + a "Find Nemo" app-menu entry
 ./scripts/uninstall.sh    # remove it (your data/ is kept)
 ```
 
-On macOS and Windows, run `node server.mjs` in a terminal, or use any process manager.
+On macOS and Windows, use the launcher above, or any process manager with `node server.mjs`.
 
 You can also open `site/index.html` directly as a file, without the server. You then get the seed database, profile matching and in-browser search, but no scheduled scraping, auto-saving or archive.
 
@@ -157,6 +170,8 @@ Query options: `format=json|ndjson|csv` (or a `.csv`/`.ndjson` suffix), `matched
 ## Development
 
 ```bash
+npm start         # start the server and open the app (node server.mjs --open)
+npm run serve     # start the server only, without opening a browser
 npm test          # or: node --test test/*.test.mjs  (no dependencies to install)
 ```
 
@@ -170,7 +185,8 @@ scraper/          lib (http, reader, classifiers, duplicate merging), jobs (job 
 site/             the app: index.html, app.js, match.js (profile scoring, shared with the server), cv.js (CV reader), data.js (seed database), sw.js + manifest (installable app)
 test/             node:test suites (npm test)
 tools/bundle.mjs  builds Find_Nemo.html, a single offline file with the seed data
-scripts/          install.sh / uninstall.sh / find-nemo.service (Linux, systemd)
+start-*          double-click launchers: start-windows.cmd, start-macos.command, start-linux.sh
+scripts/          launch.sh (shared by the macOS and Linux launchers), install.sh / uninstall.sh / find-nemo.service (Linux, systemd)
 docs/             README screenshots and demo GIF
 data/             created at first run: everything personal and scraped. Git-ignored.
 ```

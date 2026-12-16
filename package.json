@@ -4,7 +4,8 @@
   "description": "Self-updating, CV-driven career database. No dependencies.",
   "engines": { "node": ">=18" },
   "scripts": {
-    "start": "node server.mjs",
+    "start": "node server.mjs --open",
+    "serve": "node server.mjs",
     "test": "node --test test/*.test.mjs"
   }
 }
