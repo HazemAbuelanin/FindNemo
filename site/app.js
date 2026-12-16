@@ -27,9 +27,13 @@ const ago = (iso) => {
 };
 
 function toast(msg, action) {
-  const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg;
-  if (action) { const b = document.createElement('button'); b.className = 'btn sm'; b.style.marginLeft = '10px'; b.textContent = action.label; b.onclick = () => { el.remove(); action.fn(); }; el.appendChild(b); }
-  $('#toasts').appendChild(el); setTimeout(() => el.remove(), action ? 6000 : 3200);
+  const dur = action ? 6000 : 3200;
+  const el = document.createElement('div'); el.className = 'toast'; el.style.setProperty('--dur', dur + 'ms');
+  const t = document.createElement('span'); t.textContent = msg; el.appendChild(t);
+  const bye = () => { if (!el.isConnected) return; el.classList.add('out'); setTimeout(() => el.remove(), 300); };
+  if (action) { const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = action.label; b.onclick = () => { bye(); action.fn(); }; el.appendChild(b); }
+  const wrap = $('#toasts'); wrap.appendChild(el); while (wrap.children.length > 3) wrap.firstElementChild.remove();
+  setTimeout(bye, dur);
 }
 
 /* ---------- icons & score rings ---------- */
@@ -50,6 +54,29 @@ const ICON = {
 const ic = (n, cls = 'ti') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
 const ringCls = (v) => (v == null ? 'none' : v >= 70 ? 'hi' : v >= 45 ? 'mid' : 'lo');
 const scoreRing = (m, size = '') => (m ? `<span class="ring ${size} ${ringCls(m.score)}" style="--p:${m.score}" title="${esc(`${m.score}% match${m.reasons?.length ? ': ' + m.reasons.join(', ') : ''}`)}" role="img" aria-label="${m.score} percent match"><span>${m.score}</span></span>` : '');
+// monogram avatar with a stable colour per name
+const avatar = (name, size = '') => {
+  const n = String(name || '?').replace(/\(.*?\)/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
+  const w = n.split(/\s+/).filter(Boolean); const ini = ((w[0] || '?')[0] + (w[1] ? w[1][0] : (w[0] || '').slice(1, 2))).toUpperCase();
+  let h = 0; for (const ch of n.toLowerCase()) h = (h * 31 + ch.codePointAt(0)) % 360;
+  return `<span class="av ${size}" style="--h:${h}" aria-hidden="true">${esc(ini)}</span>`;
+};
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// replay the entrance animation of a block (staggered children, rings filling, bars growing)
+function animateIn(el) {
+  if (!el || REDUCED) return;
+  el.classList.remove('stagger'); void el.offsetWidth; el.classList.add('stagger');
+  clearTimeout(el._st); el._st = setTimeout(() => el.classList.remove('stagger'), 1400);
+}
+// numbers count up from 0
+function countUp(root) {
+  if (REDUCED) return;
+  for (const el of $$('[data-count]', root)) {
+    const to = +el.dataset.count; if (!to) continue; const t0 = performance.now(); const d = Math.min(900, 300 + to * 4);
+    const step = (t) => { const k = Math.min(1, (t - t0) / d); el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))).toLocaleString(); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+}
 const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 
 /* ======================================================================
@@ -520,14 +547,14 @@ function renderCompanies() {
         <td class="small">${(c.focus || []).slice(0, 3).map(esc).join(', ')}</td><td>${statusSelect(c.id)}</td></tr>`; }).join('')}
       </tbody></table></div>`;
   } else {
-    box.innerHTML = `<div class="grid">${shown.map((c) => {
+    box.innerHTML = `<div class="grid anim-list">${shown.map((c) => {
       const tr = S.tracker[c.id] || {}; const sc = scores.get(c.id);
       const why = sc && sc.fields.filter((f) => !['name', 'text'].includes(f)).map((f) => FIELD_NAMES[f]);
       const focus = c.focus || [];
-      return `<article class="card ccard" tabindex="0" data-act="open" data-id="${esc(c.id)}">
-        <div class="top"><div class="scope-badges">${esc(scopeLabel(c))} · ${(c.fields || []).map(fieldLabel).join(' + ') || '—'}${c.custom ? ' · <span class="pill violet">added by me</span>' : ''}${c.discovered ? ` · <span class="pill teal" title="Found automatically ${esc((c.discovered.at || '').slice(0, 10))}">${Date.parse(c.discovered.at) > Date.now() - 7 * 864e5 ? 'New · ' : ''}${esc(c.discovered.source)}</span>` : ''}${tr.status ? ` · <span class="pill strong">${esc(tr.status)}</span>` : ''} ${matchPill(c._m, PROFILE().minCompany)}</div>
-          <button class="star ${tr.starred ? 'on' : ''}" data-act="star" data-id="${esc(c.id)}" aria-label="Star" title="Star / shortlist">${tr.starred ? '★' : '☆'}</button></div>
-        <div><h3>${hl(c.name)}</h3><div class="meta">${esc(c.sector)}${placeOf(c) ? ' · ' + esc(placeOf(c)) : ''}</div></div>
+      return `<article class="card ccard spot" tabindex="0" data-act="open" data-id="${esc(c.id)}">
+        <div class="top">${avatar(c.name)}<div class="ttl"><h3>${hl(c.name)}</h3><div class="meta">${esc(c.sector)}${placeOf(c) ? ' · ' + esc(placeOf(c)) : ''}</div></div>
+          ${c._m && c._m.score >= PROFILE().minCompany ? scoreRing(c._m, 'sm') : ''}<button class="star ${tr.starred ? 'on' : ''}" data-act="star" data-id="${esc(c.id)}" aria-label="Star" title="Star / shortlist">${tr.starred ? '★' : '☆'}</button></div>
+        <div class="scope-badges">${esc(scopeLabel(c))} · ${(c.fields || []).map(fieldLabel).join(' + ') || '—'}${c.custom ? ' · <span class="pill violet">added by me</span>' : ''}${c.discovered ? ` · <span class="pill teal" title="Found automatically ${esc((c.discovered.at || '').slice(0, 10))}">${Date.parse(c.discovered.at) > Date.now() - 7 * 864e5 ? 'New · ' : ''}${esc(c.discovered.source)}</span>` : ''}${tr.status ? ` · <span class="pill strong">${esc(tr.status)}</span>` : ''}</div>
         <div class="sum">${hl(c.summary)}</div>
         ${why && why.length ? `<div class="why">Matched in ${why.join(', ')}</div>` : ''}
         <div class="tags">${focus.slice(0, 3).map((f) => `<span class="tag" data-act="facet-add" data-k="focus" data-v="${esc(f)}" title="Filter by ${esc(f)}">${hl(f)}</span>`).join('')}${focus.length > 3 ? `<span class="muted small">+${focus.length - 3}</span>` : ''}</div>
@@ -570,7 +597,7 @@ function openCompany(id) {
       <div class="scope-badges">${esc(scopeLabel(c))} · ${(c.fields || []).map(fieldLabel).join(' + ')} · ${esc(c.sector)}</div>
       <div style="display:flex;gap:4px"><button class="star ${tr.starred ? 'on' : ''}" data-act="star" data-id="${esc(id)}" title="Star">${tr.starred ? '★' : '☆'}</button><button class="icon-btn" data-act="close-drawer" aria-label="Close">✕</button></div>
     </div>
-    <h2>${esc(c.name)}</h2>
+    <div style="display:flex;gap:14px;align-items:center;margin-top:6px">${avatar(c.name, 'lg')}<div style="min-width:0"><h2 style="margin:0">${esc(c.name)}</h2><div class="muted small">${esc(c.sector)}${placeOf(c) ? ' · ' + esc(placeOf(c)) : ''}</div></div>${c._m ? `<span style="margin-left:auto">${scoreRing(c._m, 'lg')}</span>` : ''}</div>
     ${c.aliases?.length ? `<div class="muted small">Also listed as: ${c.aliases.map(esc).join(' · ')}</div>` : ''}
     <div class="foot tags" style="margin-top:8px">${relPill(c.relevance)}${hiringPill(c.hiring)}${c.junior ? '<span class="pill violet">Junior-friendly</span>' : ''}${c.visa ? `<span class="pill warn">Visa: ${esc(c.visa)}</span>` : ''}${c.custom ? '<span class="pill violet">Added by me</span>' : ''}${c.edited ? '<span class="pill">Edited</span>' : ''}</div>
     <div class="actions" style="margin-top:12px">
@@ -616,9 +643,11 @@ function openCompany(id) {
     ${c.notes?.length ? `<section><h4>Research notes</h4>${c.notes.map((n) => `<div class="note-item"><b>${esc(n.label)}</b>${esc(n.text)}</div>`).join('')}</section>` : ''}
     ${c.profiles?.length ? `<section><h4>What each source database says</h4>${c.profiles.map((p) => `<div class="profile"><div class="src">${esc(p.tier)}</div>${p.summary ? `<div>${esc(p.summary)}</div>` : ''}${p.relevanceNote ? `<div class="muted small">${esc(p.relevanceNote)}</div>` : ''}</div>`).join('')}</section>` : ''}
     <section><h4>Search the web</h4><div class="actions">${searchLinks(c).map(([l, u]) => `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">${esc(l)} ↗</a>`).join('')}</div></section>`;
+  const opening = !$('#drawer').classList.contains('open');
   $('#drawer').classList.add('open'); $('#overlay').classList.add('open');
-  $('#drawerBody').scrollTop = 0;
+  $('#drawerBody').scrollTop = 0; $('#drawerBody').classList.add('anim-list'); if (opening || DRAWER_ANIM !== id) animateIn($('#drawer')); DRAWER_ANIM = id;
 }
+let DRAWER_ANIM = null;
 function closeDrawer() { $('#drawer').classList.remove('open'); $('#overlay').classList.remove('open'); $('#sidebar').classList.remove('open'); DRAWER_ID = null; DRAWER_JOB = null; }
 
 /* ======================================================================
@@ -733,12 +762,12 @@ function jobRow(j, opts = {}) {
   const showScore = m && (opts.alwaysScore || m.score >= Math.min(PROFILE().minJob, 40));
   const mine = S.savedJobs[j.key]?.status;
   return `<div class="job-row" data-key="${esc(j.key)}">
-    <button class="star ${S.savedJobs[j.key] ? 'on' : saved ? 'auto' : ''}" data-act="save-job" data-key="${esc(j.key)}" title="${S.savedJobs[j.key] ? 'Saved by you, click to remove' : saved ? 'Auto-saved for you, click to keep it to apply' : 'Save job'} (s)" aria-pressed="${!!S.savedJobs[j.key]}">${saved ? '★' : '☆'}</button>
+    ${avatar(j.company)}
     <div style="min-width:0"><div class="t">${isNewJob(j, 3) ? '<span class="pill hiring" title="First seen ' + esc(ago(j.firstSeen)) + '">new</span>' : ''}<button class="jt" data-act="open-job" data-key="${esc(j.key)}" title="Details, match breakdown and posting text (o)">${esc(j.title)}</button>${url ? `<a class="ext" href="${esc(url)}" target="_blank" rel="noopener" title="Open the original posting" aria-label="Open the original posting">${ic('ext')}</a>` : ''}</div>
       <div class="sub"><span class="${c ? 'company-link' : ''}" ${c ? `data-act="open" data-id="${esc(c.id)}"` : ''}>${ic('building')}${esc(j.company)}</span>${j.location ? `<span>${ic('pin')}${esc(j.location)}</span>` : ''}${j.team ? `<span>${ic('team')}${esc(String(j.team).slice(0, 60))}</span>` : ''}${j.comp ? `<span>${ic('money')}${esc(j.comp)}</span>` : ''}${j.visa ? `<span>Visa: ${esc(j.visa)}</span>` : ''}${posted ? `<span>${ic('clock')}${esc(posted)}</span>` : ''}${j.alsoOn?.length ? `<span title="The same posting is also on ${esc(j.alsoOn.join(', '))}">${ic('link')}also on ${esc(j.alsoOn.map((x) => (x === 'linkedin' ? 'LinkedIn' : x)).join(', '))}</span>` : ''}</div>
       ${j.stack ? `<div class="sub">${esc(j.stack)}</div>` : ''}
       ${opts.reasons && m && m.reasons.length ? `<div class="chipline">${m.reasons.slice(0, 4).map((r) => `<span class="chip-s good">${esc(r)}</span>`).join('')}${(m.gaps || []).slice(0, 2).map((g) => `<span class="chip-s gap">${esc(g.label)}</span>`).join('')}</div>` : ''}</div>
-    <div class="side">${opts.triage ? `<span class="triage"><button class="btn sm ghost" data-act="job-applied" data-key="${esc(j.key)}" title="I applied (a)">${ic('send')}</button><button class="btn sm ghost" data-act="job-dismiss" data-key="${esc(j.key)}" title="Not for me (d)">${ic('x')}</button></span>` : ''}${mine && mine !== 'To apply' ? `<span class="pill strong">${esc(mine)}</span>` : ''}${j.archived && j.status !== 'Closed' ? '<span class="pill" title="Not in the latest scrape">archived</span>' : ''}${(j.levels || []).map((l) => `<span class="pill violet">${esc(l)}</span>`).join('')}<span class="pill ${j.status === 'Closed' ? 'bad' : j.source === 'curated' ? '' : 'teal'}">${esc(j.status === 'Closed' ? 'Closed' + (j.closedAt ? ' ' + j.closedAt.slice(0, 10) : '') : src)}</span>${showScore ? scoreRing(m) : ''}</div>
+    <div class="side">${opts.triage ? `<span class="triage"><button class="btn sm ghost" data-act="job-applied" data-key="${esc(j.key)}" title="I applied (a)">${ic('send')}</button><button class="btn sm ghost" data-act="job-dismiss" data-key="${esc(j.key)}" title="Not for me (d)">${ic('x')}</button></span>` : ''}${mine && mine !== 'To apply' ? `<span class="pill strong">${esc(mine)}</span>` : ''}${j.archived && j.status !== 'Closed' ? '<span class="pill" title="Not in the latest scrape">archived</span>' : ''}${(j.levels || []).map((l) => `<span class="pill violet">${esc(l)}</span>`).join('')}<span class="pill ${j.status === 'Closed' ? 'bad' : j.source === 'curated' ? '' : 'teal'}">${esc(j.status === 'Closed' ? 'Closed' + (j.closedAt ? ' ' + j.closedAt.slice(0, 10) : '') : src)}</span><button class="star ${S.savedJobs[j.key] ? 'on' : saved ? 'auto' : ''}" data-act="save-job" data-key="${esc(j.key)}" title="${S.savedJobs[j.key] ? 'Saved by you, click to remove' : saved ? 'Auto-saved for you, click to keep it to apply' : 'Save job'} (s)" aria-pressed="${!!S.savedJobs[j.key]}">${saved ? '★' : '☆'}</button>${showScore ? scoreRing(m) : ''}</div>
   </div>`;
 }
 let JOB_LIMIT = 150;
@@ -799,7 +828,9 @@ async function openJob(k) {
   const j = findJob(k); if (!j) { toast('That job is no longer listed'); return; }
   DRAWER_ID = null; DRAWER_JOB = k; selectRowByKey(k);
   renderJobDrawer(j);
+  const opening = !$('#drawer').classList.contains('open');
   $('#drawer').classList.add('open'); $('#overlay').classList.add('open'); $('#drawerBody').scrollTop = 0;
+  $('#drawerBody').classList.add('anim-list'); if (opening || DRAWER_ANIM !== k) animateIn($('#drawer')); DRAWER_ANIM = k;
   if (postingText(k) || !SERVER || j.source === 'curated' || JOB_TEXT_ERR.has(k)) return;
   try {
     const r = await fetch('/api/job?key=' + encodeURIComponent(k), { cache: 'no-store' });
@@ -857,6 +888,92 @@ function renderJobDrawer(j, keepScroll) {
 }
 
 /* ======================================================================
+   COMMAND PALETTE (Ctrl/⌘ K) — jump anywhere, find any company or job, run any action
+   ====================================================================== */
+const CMDK = { items: [], i: 0 };
+function toggleTheme() {
+  const dark = S.settings.theme === 'dark' || (S.settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  S.settings.theme = dark ? 'light' : 'dark';
+  const go = () => { applyTheme(); saveStore(); };
+  if (document.startViewTransition && !REDUCED) document.startViewTransition(go); else go();
+}
+function cmdkGroups(q) {
+  const ql = q.trim().toLowerCase(); const groups = [];
+  const nav = [['inbox', 'Inbox', 'inbox'], ['companies', 'Companies', 'building'], ['jobs', 'Jobs', 'team'], ['tracker', 'Tracker', 'check'], ['discover', 'Discover', 'globe'], ['insights', 'Insights', 'spark'], ['profile', 'My profile', 'team']]
+    .map(([t, l, i]) => ({ label: `Go to ${l}`, sub: PAGE_TITLES[t]?.[1], icon: i, run: () => switchTab(t) }));
+  const actions = [
+    { label: 'Export data…', sub: 'CSV / JSON of companies, jobs, saved matches, tracker', icon: 'download', run: openExport },
+    { label: 'Toggle dark mode', sub: 'Switch between light and dark', icon: 'spark', run: toggleTheme },
+    { label: 'Settings', sub: 'API keys, backup, restore', icon: 'key', run: openSettings },
+    { label: 'Keyboard shortcuts', sub: 'All the keys', icon: 'key', run: openShortcuts },
+    SERVER && { label: 'Server status & tasks', sub: 'Run a scrape now, see the log', icon: 'globe', run: openServerStatus },
+    SERVER && HAS_PROFILE() && { label: 'Mark inbox as seen', sub: 'Start fresh from now', icon: 'check', run: () => { S.ui = { ...(S.ui || {}), inboxSeenAt: new Date().toISOString() }; saveStore(); switchTab('inbox'); renderInbox(); updateInboxCount(); } },
+  ].filter(Boolean);
+  const hit = (x) => !ql || (x.label + ' ' + (x.sub || '')).toLowerCase().includes(ql);
+  if (!ql) {
+    if (HAS_PROFILE()) { const top = inboxData().fresh.slice(0, 4); if (top.length) groups.push({ name: 'New for you', items: top.map(({ j, m }) => ({ label: j.title, sub: `${j.company}${j.location ? ' · ' + j.location : ''}`, av: j.company, ring: m, run: () => openJob(j.key) })) }); }
+    groups.push({ name: 'Go to', items: nav }, { name: 'Actions', items: actions });
+    return groups;
+  }
+  const cos = COMPANIES.filter((c) => [c.name, ...(c.aliases || [])].some((n) => String(n).toLowerCase().includes(ql)))
+    .sort((a, b) => (b.name.toLowerCase().startsWith(ql) - a.name.toLowerCase().startsWith(ql)) || (b._m?.score || 0) - (a._m?.score || 0)).slice(0, 6);
+  if (cos.length) groups.push({ name: 'Companies', items: cos.map((c) => ({ label: c.name, sub: `${c.sector}${placeOf(c) ? ' · ' + placeOf(c) : ''}`, av: c.name, ring: c._m && c._m.score >= PROFILE().minCompany ? c._m : null, run: () => openCompany(c.id) })) });
+  const jobs = allJobs().filter((j) => j.status !== 'Closed' && (j.title + ' ' + j.company).toLowerCase().includes(ql))
+    .map((j) => ({ j, m: jobMatch(j) })).sort((a, b) => (b.m?.raw ?? b.m?.score ?? 0) - (a.m?.raw ?? a.m?.score ?? 0)).slice(0, 6);
+  if (jobs.length) groups.push({ name: 'Jobs', items: jobs.map(({ j, m }) => ({ label: j.title, sub: `${j.company}${j.location ? ' · ' + j.location : ''}`, av: j.company, ring: m && m.score >= 40 ? m : null, run: () => openJob(j.key) })) });
+  const a = [...nav, ...actions].filter(hit); if (a.length) groups.push({ name: 'Actions', items: a });
+  groups.push({ name: 'Search', items: [{ label: `Search companies for “${q.trim()}”`, sub: 'Full search with filters', icon: 'building', run: () => { F.q = q.trim(); $('#q').value = F.q; switchTab('companies'); renderCompanies(); } }] });
+  return groups;
+}
+function renderCmdk() {
+  const q = $('#cmdkQ').value; const groups = cmdkGroups(q); CMDK.items = groups.flatMap((g) => g.items);
+  CMDK.i = Math.min(CMDK.i, Math.max(0, CMDK.items.length - 1)); let n = 0;
+  $('#cmdkList').innerHTML = groups.map((g) => `<div class="cmdk-group">${esc(g.name)}</div>${g.items.map((it) => { const i = n++; return `<div class="cmdk-item ${i === CMDK.i ? 'on' : ''}" data-i="${i}" role="option" aria-selected="${i === CMDK.i}">
+      ${it.av ? avatar(it.av, 'sm') : `<span class="ic">${ic(it.icon || 'spark')}</span>`}<span class="tx"><b>${esc(it.label)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>${it.ring ? scoreRing(it.ring, 'sm') : ''}<span class="go">↵</span></div>`; }).join('')}`).join('')
+    || '<div class="cmdk-empty">No results</div>';
+}
+function openCmdk() {
+  let el = $('#cmdk');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'cmdk'; el.className = 'cmdk'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Command palette');
+    el.innerHTML = `<div class="cmdk-box"><div class="cmdk-in">${ic('spark')}<input id="cmdkQ" placeholder="Search companies, jobs and actions…" autocomplete="off" spellcheck="false" aria-controls="cmdkList"><kbd>Esc</kbd></div>
+      <div class="cmdk-list" id="cmdkList" role="listbox"></div><div class="cmdk-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div>`;
+    document.body.appendChild(el);
+    el.addEventListener('click', (e) => { if (e.target === el) closeCmdk(); const it = e.target.closest('.cmdk-item'); if (it) runCmdk(+it.dataset.i); });
+    el.addEventListener('mousemove', (e) => { const it = e.target.closest('.cmdk-item'); if (it && +it.dataset.i !== CMDK.i) { CMDK.i = +it.dataset.i; $$('.cmdk-item', el).forEach((x) => x.classList.toggle('on', +x.dataset.i === CMDK.i)); } });
+    $('#cmdkQ').addEventListener('input', () => { CMDK.i = 0; renderCmdk(); });
+    $('#cmdkQ').addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = CMDK.items.length; if (!n) return; CMDK.i = (CMDK.i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; renderCmdk(); $('.cmdk-item.on')?.scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'Enter') { e.preventDefault(); runCmdk(CMDK.i); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCmdk(); }
+    });
+  }
+  CMDK.ret = document.activeElement !== document.body && !el.contains(document.activeElement) ? document.activeElement : null;
+  $('#cmdkQ').value = ''; CMDK.i = 0; renderCmdk();
+  requestAnimationFrame(() => { el.classList.add('open'); $('#cmdkQ').focus(); });
+}
+function closeCmdk() {
+  const el = $('#cmdk'); if (!el || !el.classList.contains('open')) return;
+  el.classList.remove('open');
+  // hand focus back so single-key shortcuts work again straight away
+  if (el.contains(document.activeElement)) document.activeElement.blur();
+  const r = CMDK.ret; CMDK.ret = null;
+  if (r && r.isConnected && r.id !== 'q') r.focus({ preventScroll: true });
+}
+const cmdkOpen = () => !!$('#cmdk')?.classList.contains('open');
+function runCmdk(i) { const it = CMDK.items[i]; if (!it) return; closeCmdk(); setTimeout(() => it.run(), 60); }
+
+// cards light up where the pointer is
+let SPOT_RAF = 0;
+document.addEventListener('pointermove', (e) => {
+  if (REDUCED || e.pointerType !== 'mouse' || SPOT_RAF) return;
+  SPOT_RAF = requestAnimationFrame(() => {
+    SPOT_RAF = 0; const el = e.target.closest?.('.spot'); if (!el) return;
+    const r = el.getBoundingClientRect(); el.style.setProperty('--mx', `${e.clientX - r.left}px`); el.style.setProperty('--my', `${e.clientY - r.top}px`);
+  });
+}, { passive: true });
+
+/* ======================================================================
    TRIAGE — save, dismiss, mark applied (Inbox, Jobs and the job drawer)
    ====================================================================== */
 function ensureSavedJob(k) {
@@ -869,7 +986,13 @@ function afterTriage(k) {
   if (DRAWER_JOB === k && $('#drawer').classList.contains('open')) { const j = findJob(k); if (j) renderJobDrawer(j, true); }
   if (TAB === 'inbox') renderInbox(); else if (TAB === 'jobs') renderJobs(); else if (TAB === 'tracker') renderTracker();
 }
-function markApplied(k) {
+// slide a row out before the list re-renders without it
+async function leave(k) {
+  if (REDUCED) return; const rows = visibleRows().filter((r) => r.dataset.key === k); if (!rows.length) return;
+  rows.forEach((r) => r.classList.add('leaving')); await new Promise((r) => setTimeout(r, 260));
+}
+async function markApplied(k) {
+  if (TAB === 'inbox') await leave(k);
   const had = !!S.savedJobs[k]; const j = ensureSavedJob(k); const prev = { status: j.status, appliedAt: j.appliedAt };
   j.status = 'Applied'; j.appliedAt = today();
   // the company moves along in the tracker too, unless it is already further on
@@ -883,6 +1006,7 @@ function markApplied(k) {
   afterTriage(k);
 }
 async function dismissJob(k) {
+  if (TAB === 'inbox' || ($('#jobHideDismissed')?.checked && TAB === 'jobs')) await leave(k);
   const wasAuto = !!SAVED?.jobs[k]?.auto && !S.savedJobs[k]; const mine = S.savedJobs[k];
   S.hiddenJobs[k] = today();
   if (mine && (mine.status || 'To apply') === 'To apply') delete S.savedJobs[k]; // an application you made stays in the tracker
@@ -927,30 +1051,42 @@ function renderInbox() {
   }
   const d = inboxData(); const seen = seenAt();
   const list = INBOX_FILTER === 'new' ? d.fresh : INBOX_FILTER === 'apply' ? d.toApply.map((j) => ({ j: findJob(j.key) || j, m: jobMatch(findJob(j.key) || j) })) : d.active;
-  const tile = (v, l, act, cls = '') => `<button class="tile ${cls}" ${act}><div class="v">${v}</div><div class="l">${l}</div></button>`;
+  const tile = (v, l, act, cls = '') => `<button class="tile spot ${cls}" ${act}><div class="v" data-count="${v}">${v.toLocaleString()}</div><div class="l">${l}</div></button>`;
   const name = (p.name || '').split(' ')[0];
+  // new matching jobs per day, last 14 days
+  const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 864e5).toISOString().slice(0, 10));
+  const perDay = Object.fromEntries(days.map((x) => [x, 0]));
+  for (const x of d.active) { const f = (x.j.firstSeen || '').slice(0, 10); if (f in perDay) perDay[f]++; }
+  const vals = days.map((x) => perDay[x]); const max = Math.max(1, ...vals); const total = vals.reduce((a, b) => a + b, 0);
+  const W = 280, H = 96, bw = W / 14;
+  const chart = `<div class="hero-chart"><div class="hc-h"><span>New matches · 14 days</span><b data-count="${total}">${total.toLocaleString()}</b></div>
+    <svg viewBox="0 0 ${W} ${H + 14}" preserveAspectRatio="none" role="img" aria-label="New matching jobs per day over the last two weeks"><defs><linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#6366f1" stop-opacity=".55"/></linearGradient></defs>
+    ${vals.map((v, i) => { const h = v ? Math.max(4, (v / max) * H) : 3; return `<rect class="bar ${v ? '' : 'z'}" x="${(i * bw + 2).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${(bw - 4).toFixed(1)}" height="${h.toFixed(1)}" rx="3" style="animation-delay:${i * 35}ms"><title>${days[i]}: ${v}</title></rect>`; }).join('')}
+    <text class="axis" x="0" y="${H + 12}">${days[0].slice(5)}</text><text class="axis" x="${W}" y="${H + 12}" text-anchor="end">today</text></svg></div>`;
   box.innerHTML = `
-    <div class="card inbox-hero">
-      <h2>${greeting()}${name ? ', ' + esc(name) : ''}</h2>
-      <div class="sub">${d.fresh.length ? `<b>${plural(d.fresh.length, 'new match')}</b> since ${seen ? 'your last visit ' + esc(ago(seen)) : 'last week'}.` : 'You’re all caught up.'} ${SERVER ? `The server last checked ${esc(ago(SERVER.updatedAt) || 'recently')}.` : ''}</div>
-      <div class="tiles">
+    <div class="card inbox-hero"><div>
+      <div class="eyebrow">${greeting()}${name ? ', ' + esc(name) : ''}</div>
+      <h2>${d.fresh.length ? `<span class="g">${plural(d.fresh.length, 'new match')}</span> waiting for you` : 'You’re all caught up'}</h2>
+      <div class="sub">${d.fresh.length ? `Since ${seen ? 'your last visit ' + esc(ago(seen)) : 'last week'}, best fit first.` : 'New matching jobs land here as the server finds them.'} ${SERVER ? `Last check ${esc(ago(SERVER.updatedAt) || 'recently')}.` : ''}</div>
+      <div class="tiles anim-list">
         ${tile(d.fresh.length, 'New matches', 'data-act="inbox-filter" data-f="new"', 'hot')}
         ${tile(d.active.length, 'All open matches', 'data-act="inbox-filter" data-f="all"')}
         ${tile(d.toApply.length, 'Saved, to apply', 'data-act="inbox-filter" data-f="apply"')}
         ${tile(d.applied.length, 'Applied / in progress', 'data-act="goto-tab" data-tab="tracker"')}
         ${tile(d.due.length, 'Follow-ups due', 'data-act="goto-tab" data-tab="tracker"', d.due.length ? 'hot' : '')}
-      </div>
+      </div></div>
+      ${chart}
     </div>
     <div class="inbox-grid">
       <div class="card inbox-main">
         <div class="head"><div class="seg" role="group" aria-label="Inbox view">${[['new', `New (${d.fresh.length})`], ['all', `All matches (${d.active.length})`], ['apply', `To apply (${d.toApply.length})`]].map(([k, l]) => `<button class="${INBOX_FILTER === k ? 'on' : ''}" data-act="inbox-filter" data-f="${k}">${l}</button>`).join('')}</div>
           <div class="actions"><span class="muted small"><kbd class="k">j</kbd> <kbd class="k">k</kbd> move · <kbd class="k">o</kbd> open · <kbd class="k">s</kbd> save · <kbd class="k">a</kbd> applied · <kbd class="k">d</kbd> dismiss</span>${d.fresh.length ? '<button class="btn sm" data-act="inbox-seen">Mark all as seen</button>' : ''}</div></div>
-        <div id="inboxList">${list.length ? list.slice(0, INBOX_LIMIT).map((x) => jobRow(x.j, { triage: true, reasons: true, alwaysScore: true })).join('') + (list.length > INBOX_LIMIT ? `<div style="text-align:center;padding:12px"><button class="btn" data-act="inbox-more">Show more (${list.length - INBOX_LIMIT} left)</button></div>` : '')
+        <div id="inboxList" class="anim-list">${list.length ? list.slice(0, INBOX_LIMIT).map((x) => jobRow(x.j, { triage: true, reasons: true, alwaysScore: true })).join('') + (list.length > INBOX_LIMIT ? `<div style="text-align:center;padding:12px"><button class="btn" data-act="inbox-more">Show more (${list.length - INBOX_LIMIT} left)</button></div>` : '')
           : `<div class="empty"><div class="empty-art">${ic('check')}</div><h3>${INBOX_FILTER === 'new' ? 'Nothing new right now' : INBOX_FILTER === 'apply' ? 'Nothing waiting to apply' : 'No open matches'}</h3><p>${INBOX_FILTER === 'new' ? 'New matching jobs land here as the server finds them.' : 'Star jobs to keep them here.'} ${INBOX_FILTER !== 'all' && d.active.length ? '<a href="#" data-act="inbox-filter" data-f="all">See all matches</a>' : ''}</p></div>`}</div>
       </div>
-      <div class="inbox-side">
+      <div class="inbox-side anim-list">
         ${d.due.length ? `<div class="card"><h3>${ic('bell')} Follow-ups due</h3>${d.due.map(([id, t]) => `<div class="mini-row"><span class="lnk" data-act="open" data-id="${esc(id)}">${esc(BY_ID.get(id).name)}</span><span class="pill bad">${esc(t.followUp)}</span></div>`).join('')}</div>` : ''}
-        <div class="card"><h3>${ic('spark')} New companies for you <span class="pill">${d.newCos.length}</span></h3>${d.newCos.slice(0, 7).map((c) => `<div class="mini-row"><span class="lnk" data-act="open" data-id="${esc(c.id)}">${esc(c.name)}<div class="muted small" style="font-weight:400">${esc(scopeLabel(c))} · ${esc(c.sector)}</div></span>${scoreRing(c._m, 'sm')}</div>`).join('') || '<div class="muted small">New matching companies show up here as the server discovers them.</div>'}
+        <div class="card"><h3>${ic('spark')} New companies for you <span class="pill">${d.newCos.length}</span></h3>${d.newCos.slice(0, 7).map((c) => `<div class="mini-row"><span class="lnk" data-act="open" data-id="${esc(c.id)}">${avatar(c.name, 'sm')}<span>${esc(c.name)}<div class="muted small" style="font-weight:400">${esc(scopeLabel(c))} · ${esc(c.sector)}</div></span></span>${scoreRing(c._m, 'sm')}</div>`).join('') || '<div class="muted small">New matching companies show up here as the server discovers them.</div>'}
           ${d.newCos.length > 7 ? `<button class="btn sm ghost" data-act="see-matches" style="margin-top:6px">See all ${d.newCos.length} →</button>` : ''}</div>
         ${d.closed.length ? `<div class="card"><h3>Closed since you saved them</h3>${d.closed.slice(0, 6).map((x) => `<div class="mini-row"><span class="lnk" data-act="open-job" data-key="${esc(x.key)}">${esc(x.job?.title || '')}<div class="muted small" style="font-weight:400">${esc(x.job?.company || '')}</div></span><span class="pill bad">${esc((x.closedAt || '').slice(5, 10))}</span></div>`).join('')}<div class="muted small" style="margin-top:6px">Their text is still saved. Open one to read it.</div></div>` : ''}
         <div class="card"><h3>${ic('download')} Your data</h3><div class="muted small">Export companies, jobs, saved matches and your tracker as CSV or JSON, or use the export API from scripts.</div><button class="btn sm" data-act="export-data" style="margin-top:8px">Export data…</button></div>
@@ -1784,15 +1920,33 @@ function openSettings() {
    TABS, EVENTS, INIT
    ====================================================================== */
 let TAB = 'companies';
+const PAGE_TITLES = {
+  inbox: ['Inbox', 'New matches and what needs you today'], companies: ['Companies', 'Every employer in your database, ranked for you'],
+  jobs: ['Jobs', 'Openings from company job boards and LinkedIn'], tracker: ['Tracker', 'Your applications, follow-ups and saved jobs'],
+  discover: ['Discover', 'Find companies that aren’t in the database yet'], insights: ['Insights', 'The market at a glance'], profile: ['My profile', 'What Find Nemo looks for on your behalf'],
+};
+// the highlight behind the active sidebar item slides to it
+function moveTabIndicator() {
+  const ind = $('#tabInd'); const a = $('.appside .tab.active'); if (!ind || !a) return;
+  ind.style.transform = `translateY(${a.offsetTop}px)`; ind.style.height = a.offsetHeight + 'px'; ind.classList.add('on');
+}
+let TAB_READY = false;
 function switchTab(t, push = true) {
   if (!$('#tab-' + t)) t = HAS_PROFILE() ? 'inbox' : 'companies';
-  TAB = t;
-  $$('.tab').forEach((b) => { const on = b.dataset.tab === t; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
-  $$('main > section').forEach((s) => s.classList.toggle('hidden', s.id !== 'tab-' + t));
-  SEL_KEY = null;
-  if (t === 'inbox') renderInbox(); else if (t === 'jobs') { renderServerJobsPanel(); renderLiSuggestions(); renderJobs(); } else if (t === 'tracker') renderTracker(); else if (t === 'profile') renderProfileTab(); else if (t === 'insights') renderInsights(); else if (t === 'companies') renderCompanies(); else if (t === 'discover') renderDiscoverFeed();
-  if (push && location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
-  window.scrollTo(0, 0);
+  const changed = t !== TAB || !TAB_READY;
+  const run = () => {
+    TAB = t; TAB_READY = true;
+    $$('.tab').forEach((b) => { const on = b.dataset.tab === t; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+    $$('main > section').forEach((s) => s.classList.toggle('hidden', s.id !== 'tab-' + t));
+    const [title, sub] = PAGE_TITLES[t] || ['Find Nemo', '']; $('#pageTitle').textContent = title; $('#pageSub').textContent = sub;
+    document.title = `${title} · Find Nemo`;
+    SEL_KEY = null;
+    if (t === 'inbox') renderInbox(); else if (t === 'jobs') { renderServerJobsPanel(); renderLiSuggestions(); renderJobs(); } else if (t === 'tracker') renderTracker(); else if (t === 'profile') renderProfileTab(); else if (t === 'insights') renderInsights(); else if (t === 'companies') renderCompanies(); else if (t === 'discover') renderDiscoverFeed();
+    if (push && location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
+    moveTabIndicator();
+    if (changed) { window.scrollTo(0, 0); animateIn($('#tab-' + t)); if (t === 'inbox') countUp($('#inboxOut')); }
+  };
+  if (push && changed && TAB_READY && document.startViewTransition && !REDUCED) document.startViewTransition(run); else run();
 }
 function refreshAll() {
   updateCounts(); renderCompanies();
@@ -1820,13 +1974,15 @@ document.addEventListener('click', async (e) => {
     case 'open-job': e.preventDefault(); openJob(el.dataset.key); break;
     case 'job-applied': markApplied(el.dataset.key); break;
     case 'job-dismiss': dismissJob(el.dataset.key); break;
-    case 'inbox-filter': e.preventDefault(); INBOX_FILTER = el.dataset.f; INBOX_LIMIT = 50; SEL_KEY = null; renderInbox(); break;
+    case 'inbox-filter': e.preventDefault(); INBOX_FILTER = el.dataset.f; INBOX_LIMIT = 50; SEL_KEY = null; renderInbox(); animateIn($('#inboxList')); break;
+    case 'shortcuts': openShortcuts(); break;
+    case 'cmdk': openCmdk(); break;
     case 'inbox-more': INBOX_LIMIT += 50; renderInbox(); break;
     case 'inbox-seen': S.ui = { ...(S.ui || {}), inboxSeenAt: new Date().toISOString() }; saveStore(); INBOX_FILTER = 'all'; renderInbox(); updateInboxCount(); toast('All caught up'); break;
     case 'goto-tab': e.preventDefault(); switchTab(el.dataset.tab); break;
     case 'export-data': openExport(); break;
     case 'close-drawer': closeDrawer(); break;
-    case 'star': { const t = S.tracker[id] || {}; setTrack(id, { starred: !t.starred }); refreshAll(); break; }
+    case 'star': { const t = S.tracker[id] || {}; setTrack(id, { starred: !t.starred }); refreshAll(); if (!t.starred) requestAnimationFrame(() => $$(`.star[data-id="${CSS.escape(id)}"]`).forEach((b) => b.classList.add('pop'))); break; }
     case 'facet-add': gotoFacet(el.dataset.k, el.dataset.v); closeDrawer(); break;
     case 'goto-facet': gotoFacet(el.dataset.k, el.dataset.v); break;
     case 'tag-search': F.q = el.dataset.q; $('#q').value = F.q; closeDrawer(); switchTab('companies'); break;
@@ -1874,7 +2030,7 @@ document.addEventListener('click', async (e) => {
     case 'save-job': {
       const k = el.dataset.key;
       // outside the tracker, starring an auto-saved job keeps it as yours ("to apply"); ✕ / d dismisses it
-      if (TAB !== 'tracker' && SAVED?.jobs[k]?.auto && !S.savedJobs[k]) { delete S.hiddenJobs[k]; ensureSavedJob(k); toast('Saved to apply'); afterTriage(k); break; }
+      if (TAB !== 'tracker' && SAVED?.jobs[k]?.auto && !S.savedJobs[k]) { delete S.hiddenJobs[k]; ensureSavedJob(k); toast('Saved to apply'); afterTriage(k); requestAnimationFrame(() => $$(`.star[data-key="${CSS.escape(k)}"]`).forEach((b) => b.classList.add('pop'))); break; }
       if (S.savedJobs[k] || SAVED?.jobs[k]) {
         const wasAuto = SAVED?.jobs[k]?.auto; delete S.savedJobs[k];
         if (wasAuto) { await dismissSaved('job', k); toast('Removed — it won\'t be auto-saved again', { label: 'Undo', fn: async () => { await dismissSaved('job', k, true); renderTracker(); } }); }
@@ -1883,6 +2039,7 @@ document.addEventListener('click', async (e) => {
       } else { delete S.hiddenJobs[k]; ensureSavedJob(k); }
       saveStore(); updateCounts(); el.classList.toggle('on'); el.textContent = S.savedJobs[k] ? '★' : '☆'; if (TAB === 'tracker') renderTracker();
       $$(`.star[data-key="${CSS.escape(k)}"]`).forEach((b) => { b.classList.add('on'); b.textContent = '★'; });
+      requestAnimationFrame(() => $$(`.star[data-key="${CSS.escape(k)}"]`).forEach((b) => b.classList.add('pop')));
       if (DRAWER_JOB === k) { const jj = findJob(k); if (jj) renderJobDrawer(jj, true); } else if (TAB === 'inbox') renderInbox();
       break;
     }
@@ -1927,17 +2084,19 @@ const TAB_KEYS = ['inbox', 'companies', 'jobs', 'tracker', 'discover', 'insights
 function openShortcuts() {
   const row = (keys, what) => `<div class="mini-row"><span>${what}</span><span>${keys.map((k) => `<kbd class="k">${k}</kbd>`).join(' ')}</span></div>`;
   openModal('Keyboard shortcuts', `<div class="small">
-    ${row(['/'], 'Search companies')}${row(['j', 'k'], 'Next / previous job (Inbox, Jobs, and inside the job panel)')}${row(['o', 'Enter'], 'Open the selected job')}
+    ${row(['Ctrl', 'K'], 'Command palette: jump anywhere, find any company or job')}${row(['/'], 'Search companies')}${row(['j', 'k'], 'Next / previous job (Inbox, Jobs, and inside the job panel)')}${row(['o', 'Enter'], 'Open the selected job')}
     ${row(['s'], 'Save / unsave the selected job')}${row(['a'], 'Mark the selected job as applied')}${row(['d'], 'Dismiss the selected job')}
     ${row(['1', '…', '7'], 'Inbox, Companies, Jobs, Tracker, Discover, Insights, Profile')}${row(['Esc'], 'Close a panel')}${row(['?'], 'This list')}</div>`, '<button class="btn primary" data-close-modal>Got it</button>');
 }
 document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); cmdkOpen() ? closeCmdk() : openCmdk(); return; }
+  if (cmdkOpen()) return;
   if (e.key === 'Escape') { if ($('#modal').classList.contains('open')) closeModal(); else closeDrawer(); return; }
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   // arrow keys move between tabs when a tab has focus
-  if (document.activeElement?.classList.contains('tab') && /^Arrow(Left|Right)$/.test(e.key)) {
-    const tabs = $$('.tab'); const i = tabs.indexOf(document.activeElement); const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+  if (document.activeElement?.classList.contains('tab') && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
+    const tabs = $$('.tab'); const i = tabs.indexOf(document.activeElement); const n = tabs[(i + (/Right|Down/.test(e.key) ? 1 : -1) + tabs.length) % tabs.length];
     n.focus(); switchTab(n.dataset.tab); e.preventDefault(); return;
   }
   if ($('#modal').classList.contains('open')) return;
@@ -1994,10 +2153,10 @@ async function init() {
   $('#closeFilters').onclick = () => { $('#sidebar').classList.remove('open'); $('#overlay').classList.remove('open'); };
   $('#overlay').onclick = () => { closeModal(); closeDrawer(); };
   $('#addCompanyBtn').onclick = () => openCompanyForm({}, 'new');
-  $('#themeBtn').onclick = () => {
-    const dark = S.settings.theme === 'dark' || (S.settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-    S.settings.theme = dark ? 'light' : 'dark'; applyTheme(); saveStore();
-  };
+  $('#themeBtn').onclick = toggleTheme;
+  $('#cmdkBtn').onclick = openCmdk;
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) $('#cmdkKbd').textContent = '⌘K';
+  window.addEventListener('resize', debounce(moveTabIndicator, 100));
   $('#settingsBtn').onclick = openSettings;
   $('#searchHelpBtn').onclick = () => openModal('Search tips', `<div class="small" style="line-height:1.8">
     <p>Type anything — names, skills, products, cities. Every word must match somewhere; results are ranked by where they match (name, focus, skills, products…).</p>
@@ -2009,7 +2168,7 @@ async function init() {
   ['jobQ'].forEach((id) => $('#' + id).addEventListener('input', renderJobsDebounced));
   $('#exportDataBtn').onclick = openExport;
   if (!SERVER) $('#sourcesBox').open = true;
-  ['jobSource', 'jobScope', 'jobLevel', 'jobRelevant', 'jobOpen', 'jobNew', 'jobMatch', 'jobArchive', 'jobHideDismissed', 'jobSort'].forEach((id) => $('#' + id).addEventListener('change', () => { JOB_LIMIT = 150; renderJobs(); }));
+  ['jobSource', 'jobScope', 'jobLevel', 'jobRelevant', 'jobOpen', 'jobNew', 'jobMatch', 'jobArchive', 'jobHideDismissed', 'jobSort'].forEach((id) => $('#' + id).addEventListener('change', () => { JOB_LIMIT = 150; renderJobs(); animateIn($('#jobList')); }));
   $('#loadAtsBtn').onclick = loadAllBoards;
   $('#liForm').onsubmit = (e) => { $('#liForm').dataset.remote = ''; linkedInSearch(e); };
   $('#discoverForm').onsubmit = runDiscover;
