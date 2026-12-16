@@ -11,7 +11,7 @@ A self-updating career database that runs on your own computer: no account, no c
 ![Runs locally](https://img.shields.io/badge/runs-100%25%20locally-8A2BE2)
 ![Companies](https://img.shields.io/badge/seed%20database-~500%20AI%2FML%20%26%20robotics%20companies-orange)
 
-<img src="docs/demo.gif" alt="Find Nemo first run: a sample CV is uploaded, the profile is saved, and companies and jobs are scored against it" width="900">
+<img src="docs/demo.gif" alt="Find Nemo first run: a sample CV is uploaded and saved, then the Inbox, a job's match breakdown, keyboard triage, the command palette, Companies, Jobs, Tracker and dark mode" width="900">
 
 <sub>First run with a sample profile (a fictional CV): read the CV → save the profile → every company and job is scored for you.</sub>
 

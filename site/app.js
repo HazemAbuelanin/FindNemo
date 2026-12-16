@@ -1946,7 +1946,7 @@ function switchTab(t, push = true) {
     moveTabIndicator();
     if (changed) { window.scrollTo(0, 0); animateIn($('#tab-' + t)); if (t === 'inbox') countUp($('#inboxOut')); }
   };
-  if (push && changed && TAB_READY && document.startViewTransition && !REDUCED) document.startViewTransition(run); else run();
+  run(); // a plain swap: a view transition would snapshot and cross-fade the whole page on every switch
 }
 function refreshAll() {
   updateCounts(); renderCompanies();
