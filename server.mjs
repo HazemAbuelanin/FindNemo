@@ -10,8 +10,9 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readJson, writeJson, nameKey, hostOf, now, SOCIAL_OR_AGGREGATOR } from './scraper/lib.mjs';
-import { runAtsJobs, runLinkedIn, linkedInQueries } from './scraper/jobs.mjs';
+import { readJson, writeJson, nameKey, hostOf, now, SOCIAL_OR_AGGREGATOR, FOCUS_RULES, mergeCrossSourceJobs } from './scraper/lib.mjs';
+import { runAtsJobs, runLinkedIn, linkedInQueries, fetchDescription } from './scraper/jobs.mjs';
+import { DATASETS, renderExport } from './scraper/export.mjs';
 import { runHiringSignal, runYC, runWikidata } from './scraper/discover.mjs';
 import { runAtsProbe, runLinkCheck } from './scraper/maintain.mjs';
 import { runMatch, runDescribe, EMPTY_SAVED, profileKey } from './scraper/saved.mjs';
@@ -20,7 +21,8 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const SITE = path.join(ROOT, 'site');
 const DATA = path.join(ROOT, 'data');
 const F = { live: path.join(DATA, 'live.json'), state: path.join(DATA, 'state.json'), store: path.join(DATA, 'store.json'), log: path.join(DATA, 'server.log'),
-  archive: path.join(DATA, 'jobs_archive.json'), saved: path.join(DATA, 'saved.json'), backups: path.join(DATA, 'backups') };
+  archive: path.join(DATA, 'jobs_archive.json'), saved: path.join(DATA, 'saved.json'), backups: path.join(DATA, 'backups'),
+  desc: path.join(DATA, 'descriptions.json') };
 const PORT = +process.env.PORT || 8787;
 const HOST = process.env.HOST || '127.0.0.1';
 const H = 3600e3;
@@ -32,6 +34,21 @@ const state = readJson(F.state, { runs: {}, seen: {}, probe: {}, linkFails: {}, 
 // every posting ever seen (never deleted) + your auto-saved matches
 const archive = readJson(F.archive, { updatedAt: null, jobs: {} });
 const saved = { ...EMPTY_SAVED(), ...readJson(F.saved, {}) };
+// posting text fetched on demand when you open a job that isn't saved (saved jobs keep theirs in saved.json)
+const descCache = readJson(F.desc, {});
+const DESC_MAX = 3000;
+function rememberDesc(key, rec) {
+  descCache[key] = rec;
+  const keys = Object.keys(descCache);
+  if (keys.length > DESC_MAX) keys.sort((a, b) => (descCache[a].at || '').localeCompare(descCache[b].at || '')).slice(0, keys.length - DESC_MAX).forEach((k) => delete descCache[k]);
+  writeJson(F.desc, descCache);
+}
+// the same opening on a job board and on LinkedIn becomes one job (see mergeCrossSourceJobs)
+function mergeDuplicates() {
+  const r = mergeCrossSourceJobs(live.jobs); live.jobs = r.jobs;
+  if (r.merged) log(`merged ${r.merged} LinkedIn duplicate(s) of job-board postings`);
+  return r.merged;
+}
 function seedArchive() { // first start: put the jobs we already have into the archive
   if (Object.keys(archive.jobs).length) return;
   for (const j of live.jobs) archive.jobs[j.key] = { ...j, status: 'Open' };
@@ -161,7 +178,7 @@ async function pump() {
   running = name; const startedAt = now(); log(`▶ ${t.label}`);
   try {
     const result = await t.run(ctx);
-    purgeExcluded();
+    purgeExcluded(); mergeDuplicates();
     state.runs[name] = { startedAt, finishedAt: now(), ok: true, result };
     log(`✓ ${t.label}: ${JSON.stringify(result).slice(0, 400)}`);
     if (t.then) enqueue(t.then);
@@ -199,13 +216,13 @@ function snapshotToGit() {
 }
 
 // ------------------------------------------------------------------ http
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.md': 'text/plain; charset=utf-8' };
+const TYPES = { '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.md': 'text/plain; charset=utf-8' };
 let LIVE_CACHE = null, ARCH_CACHE = null;
 const isLoopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 const isLocal = (req) => isLoopback(req) || process.env.ALLOW_LAN_WRITES === '1';
-function send(req, res, code, body, type = 'application/json') {
+function send(req, res, code, body, type = 'application/json', extra = {}) {
   let buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
-  const headers = { 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' };
+  const headers = { 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', ...extra };
   if (buf.length > 1024 && /gzip/.test(req.headers['accept-encoding'] || '') && /json|javascript|html|text/.test(type)) { buf = zlib.gzipSync(buf); headers['content-encoding'] = 'gzip'; }
   res.writeHead(code, headers); res.end(buf);
 }
@@ -230,6 +247,34 @@ const server = http.createServer(async (req, res) => {
       return send(req, res, 200, ARCH_CACHE);
     }
     if (p === '/api/saved' && req.method === 'GET') return send(req, res, 200, saved);
+    // ---- export: GET /api/export lists the datasets; GET /api/export/<dataset>?format=json|ndjson|csv&matched=1&min=&since=&limit=&download=1
+    if (p === '/api/export' || p === '/api/export/') {
+      const base = `http://${req.headers.host || 'localhost:' + PORT}/api/export/`;
+      return send(req, res, 200, { formats: ['json', 'ndjson', 'csv'], filters: { matched: '1 = at or above your profile thresholds', min: 'minimum match score (0-100)', since: 'ISO date: first seen / saved / discovered on or after', limit: 'maximum rows', download: '1 = save as a file', pretty: '1 = indented JSON' },
+        datasets: Object.entries(DATASETS).map(([name, description]) => ({ name, description, json: base + name, csv: /profile|all/.test(name) ? null : base + name + '?format=csv' })) }, 'application/json', { 'access-control-allow-origin': '*' });
+    }
+    if (p.startsWith('/api/export/') && req.method === 'GET') {
+      const name = decodeURIComponent(p.slice('/api/export/'.length)).replace(/\.(json|csv|ndjson)$/, (m, ext) => { url.searchParams.set('format', url.searchParams.get('format') || ext); return ''; });
+      const q = url.searchParams; const num = (k) => (q.has(k) && q.get(k) !== '' && !Number.isNaN(+q.get(k)) ? +q.get(k) : null);
+      try {
+        const out = renderExport(name, q.get('format'), exportSource(req), { matched: q.get('matched') === '1', min: num('min'), since: q.get('since') || '', limit: num('limit'), pretty: q.get('pretty') === '1' });
+        return send(req, res, 200, out.body, out.type, { 'access-control-allow-origin': '*', ...(q.get('download') === '1' ? { 'content-disposition': `attachment; filename="${out.filename}"` } : {}) });
+      } catch (e) { return send(req, res, e.status || 500, { error: e.message }); }
+    }
+    // ---- one job, with its posting text (fetched once and cached; only this computer can trigger a fetch)
+    if (p === '/api/job' && req.method === 'GET') {
+      const key = url.searchParams.get('key') || '';
+      const s = saved.jobs[key]; const j = live.jobs.find((x) => x.key === key) || archive.jobs[key] || s?.job;
+      if (!j) return send(req, res, 404, { error: 'unknown job' });
+      if (s?.description) return send(req, res, 200, { job: j, description: s.description, descFetchedAt: s.descFetchedAt, from: 'saved' });
+      const c = descCache[key];
+      if (c?.text) return send(req, res, 200, { job: j, description: c.text, descFetchedAt: c.at, from: 'cache' });
+      if (!isLocal(req) || j.source === 'curated') return send(req, res, 200, { job: j, description: null, error: j.source === 'curated' ? 'no posting text for curated jobs' : 'not fetched yet' });
+      if (c?.error && Date.now() - Date.parse(c.at) < 6 * H) return send(req, res, 200, { job: j, description: null, error: c.error });
+      const atsOf = j.ats || ctx.allCompanies().find((x) => x.id === j.companyId)?.ats || '';
+      try { const text = await fetchDescription({ ...j, ats: atsOf }); rememberDesc(key, { text, at: now() }); return send(req, res, 200, { job: j, description: text, descFetchedAt: now(), from: 'fetched' }); }
+      catch (e) { rememberDesc(key, { error: e.message, at: now() }); return send(req, res, 200, { job: j, description: null, error: e.message }); }
+    }
     if (p === '/api/saved/dismiss' && req.method === 'POST') {
       if (!isLocal(req)) return send(req, res, 403, { error: 'Only allowed from this computer' });
       const { type, id, undo } = JSON.parse(await readBody(req, 1e4));
@@ -277,13 +322,23 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { log('http error ' + e.message); send(req, res, 500, { error: e.message }); }
 });
 
+// everything the export API reads; API keys are never part of it
+function exportSource(req) {
+  const st = personalStore() || {};
+  const companies = ctx.allCompanies(); const have = new Set(companies.map((c) => c.id));
+  for (const x of Object.values(saved.companies)) if (x.snapshot && !have.has(x.id)) companies.push({ ...x.snapshot, archived: true });
+  const hidden = st.hidden || {};
+  return { companies: companies.filter((c) => !hidden[c.id] && !globalThis.NemoMatch.isExcludedCompany(c)), jobs: live.jobs, archive, saved, focusRules: FOCUS_RULES,
+    store: { profile: st.profile, tracker: st.tracker, savedJobs: st.savedJobs, custom: st.custom, edits: st.edits, hidden } };
+}
+
 // ------------------------------------------------------------------ main
 const STARTED = now();
 // One writer at a time: a `--run` process holds data/run.lock; the server waits for it, and `--run` hands the task to a running server.
 const LOCK = path.join(DATA, 'run.lock');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const lockHolder = () => { try { const pid = +fs.readFileSync(LOCK, 'utf8'); return pid && pid !== process.pid && alive(pid) ? pid : 0; } catch { return 0; } };
-const reload = () => { Object.assign(live, readJson(F.live, live)); Object.assign(state, readJson(F.state, state)); Object.assign(archive, readJson(F.archive, archive)); Object.assign(saved, readJson(F.saved, saved)); seedArchive(); LIVE_CACHE = ARCH_CACHE = null; purgeExcluded(); };
+const reload = () => { Object.assign(live, readJson(F.live, live)); Object.assign(state, readJson(F.state, state)); Object.assign(archive, readJson(F.archive, archive)); Object.assign(saved, readJson(F.saved, saved)); seedArchive(); LIVE_CACHE = ARCH_CACHE = null; purgeExcluded(); mergeDuplicates(); };
 const runOnce = process.argv.indexOf('--run');
 if (runOnce > -1) {
   const name = process.argv[runOnce + 1]; const t = TASKS.find((x) => x.name === name);

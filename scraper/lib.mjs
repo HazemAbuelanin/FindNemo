@@ -170,3 +170,25 @@ export function countryFrom(text) {
   }
   return '';
 }
+
+// ---------- one posting, many sources ----------
+// The same opening often shows up on the company's job board and on LinkedIn. Keep the job-board copy (it has the
+// posting text and a reliable open/closed signal) and note where else it was seen. Only LinkedIn copies are merged away:
+// two job-board postings with the same title (different cities, say) are real, separate openings.
+export const normTitle = (t) => String(t || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9+#]+/g, ' ').replace(/\s+/g, ' ').trim();
+export function mergeCrossSourceJobs(jobs) {
+  const keyOf = (j) => (j.companyId ? 'id:' + j.companyId : 'n:' + nameKey(j.company)) + '|' + normTitle(j.title);
+  const boards = new Map();
+  for (const j of jobs) if (j.source === 'ats') { const k = keyOf(j); if (!boards.has(k)) boards.set(k, j); }
+  const out = []; let merged = 0;
+  for (const j of jobs) {
+    const twin = j.source === 'linkedin' && (j.companyId || nameKey(j.company)) ? boards.get(keyOf(j)) : null;
+    if (!twin) { out.push(j); continue; }
+    twin.alsoOn = uniq([...(twin.alsoOn || []), 'linkedin']);
+    twin.altUrls = uniq([...(twin.altUrls || []), j.url]);
+    if (!twin.companyLinkedIn && j.companyLinkedIn) twin.companyLinkedIn = j.companyLinkedIn;
+    if (j.firstSeen && (!twin.firstSeen || j.firstSeen < twin.firstSeen)) twin.firstSeen = j.firstSeen;
+    merged++;
+  }
+  return { jobs: out, merged };
+}
