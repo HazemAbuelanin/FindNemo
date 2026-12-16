@@ -13,7 +13,7 @@ A self-updating career database that runs on your own computer: no account, no c
 
 <img src="docs/demo.gif" alt="Find Nemo first run: a sample CV is uploaded and saved, then the Inbox, a job's match breakdown, keyboard triage, the command palette, Companies, Jobs, Tracker and dark mode" width="900">
 
-<sub>First run with a sample profile (a fictional CV): read the CV → save the profile → every company and job is scored for you.</sub>
+<sub>First run with a sample profile (a fictional CV): read the CV → save the profile → triage new matches in the Inbox, see why a job fits, jump anywhere with Ctrl/⌘K.</sub>
 
 </div>
 
@@ -36,13 +36,13 @@ It ships with a curated seed database of about 500 AI/ML and robotics companies 
 
 ## Screenshots
 
-| My profile | Companies |
+| Inbox | Why a job matches |
 |:---:|:---:|
-| <img src="docs/profile.png" alt="My profile tab, filled in from a CV" width="440"> | <img src="docs/companies.png" alt="Companies tab, sorted by best match" width="440"> |
+| <img src="docs/inbox.png" alt="Inbox: new matches since last week, with counts, a 14-day chart and new companies" width="440"> | <img src="docs/job.png" alt="Job panel: match score broken down by factor, skill gaps and what the posting asks for" width="440"> |
+| **Command palette (Ctrl/⌘K)** | **Companies** |
+| <img src="docs/cmdk.png" alt="Command palette searching jobs, companies and actions" width="440"> | <img src="docs/companies.png" alt="Companies tab, sorted by best fit" width="440"> |
 | **Jobs: "Matches me"** | **Application tracker** |
-| <img src="docs/jobs.png" alt="Jobs tab, filtered to matches" width="440"> | <img src="docs/tracker.png" alt="Tracker board with auto-saved matches" width="440"> |
-| **Insights** | |
-| <img src="docs/insights.png" alt="Insights: companies by sector, focus area and country" width="440"> | |
+| <img src="docs/jobs.png" alt="Jobs tab, filtered to matches" width="440"> | <img src="docs/tracker.png" alt="Tracker board with auto-saved matches and applications" width="440"> |
 
 <sub>Captured with a fictional sample profile (Sam Rivera, robotics/ML engineer).</sub>
 
