@@ -1,0 +1,16 @@
+{
+  "name": "Find Nemo",
+  "short_name": "Find Nemo",
+  "description": "Your self-updating job-hunting inbox: companies and jobs matched to your CV.",
+  "start_url": "./#inbox",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f6fa",
+  "theme_color": "#4f5bd5",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }],
+  "shortcuts": [
+    { "name": "Inbox", "url": "./#inbox" },
+    { "name": "Jobs", "url": "./#jobs" },
+    { "name": "Tracker", "url": "./#tracker" }
+  ]
+}

@@ -117,6 +117,9 @@
   }
   const placeLabel = (k, p) => (k === 'home' ? homeLabel(p) || PLACES.home.label : PLACES[k]?.label || k);
   const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
+  // Raw points can run past 100. Up to 50 they count as-is (so the 50/60 auto-save thresholds keep their meaning); above
+  // that the curve flattens, so strong matches still rank against each other instead of piling up at 100%.
+  const curve = (raw) => clamp(raw <= 50 ? raw : 50 + 50 * (1 - Math.exp(-(raw - 50) / 60)));
 
   function companyText(c) {
     return [c.name, c.summary, c.products, c.industry, (c.skills || []).join(' '), (c.focus || []).join(' '), (c.jobTitles || []).join(' '), c.activeRoles, (c.teams || []).join(' '), c.sector].join(' \n ');
@@ -156,41 +159,85 @@
     s += { Core: 8, Strong: 4 }[c.relevance] || 0;
     if (c.hiring === 'Actively hiring' || c.ats) s += 4;
     if (c.junior && (p.levels || []).some((l) => /Intern|Entry/.test(l))) { s += 6; reasons.push('junior-friendly'); }
-    return { score: clamp(s * mult), reasons: dedupe(reasons) };
+    return { score: curve(s * mult), raw: s * mult, reasons: dedupe(reasons) };
   }
 
+  // Scores a job and explains itself: `parts` are the points each factor added, `penalties` the multipliers that cut the
+  // score, `gaps` what the job asks for that the profile lacks. With j.description (the posting text) it also reads the
+  // requirements: skills mentioned in the text, years of experience, visa and work mode.
   function scoreJob(j, p, company, focusRules) {
     if (!has(p) || !j) return null;
     const title = [j.title, j.team].join(' ');
-    if (hitsOf(p.exclude, title).length) return { score: 0, reasons: ['excluded word'] };
-    const reasons = []; let s = 0;
+    if (hitsOf(p.exclude, title).length) return { score: 0, raw: 0, reasons: ['excluded word'], parts: [], penalties: [], gaps: [] };
+    const reasons = [], parts = [], penalties = [], gaps = []; let s = 0, mult = 1;
+    const add = (k, pts, label) => { if (pts > 0) { s += pts; parts.push({ k, pts: Math.round(pts), label }); } };
+    const cut = (k, f, label) => { mult *= f; penalties.push({ k, factor: f, label }); };
     const roles = roleHits(p.roles, j.title);
-    if (roles.length) { s += 34; reasons.push(roles[0]); }
+    if (roles.length) { add('role', 34, roles[0]); reasons.push(roles[0]); }
     const skills = hitsOf(p.skills, title + ' ' + (j.stack || ''));
-    if (skills.length) { s += Math.min(44, 22 * skills.length); reasons.push(...skills); }
+    if (skills.length) { add('skills', Math.min(44, 22 * skills.length), skills.join(', ')); reasons.push(...skills); }
     const jf = (focusRules || []).filter(([, re]) => re.test(title)).map(([n]) => n).filter((f) => (p.focus || []).includes(f));
-    if (jf.length) { s += Math.min(36, 18 * jf.length); reasons.push(...jf); }
+    if (jf.length) { add('focus', Math.min(36, 18 * jf.length), jf.join(', ')); reasons.push(...jf); }
     // in your field at all (e.g. "Machine Learning Engineer" for an AI profile), even without a named skill
     const fields = (p.fields || []).length ? p.fields : ['ai', 'robotics'];
     const fieldHit = fields.find((f) => FIELD_RE[f] && FIELD_RE[f].test(title));
-    if (fieldHit) { s += 18; if (!skills.length && !jf.length && !roles.length) reasons.push(fieldHit === 'ai' ? 'AI/ML role' : 'robotics role'); }
-    if (j.relevant) s += 8;
-    if (!skills.length && !jf.length && !roles.length) s = Math.min(s, 30);
-    let mult = 1;
-    if (NONTECH.test(j.title) && !roles.length) mult *= 0.45; // "Embedded … Sales Account Manager", "AI Policy Manager"
-
+    if (fieldHit) { add('field', 18, fieldHit === 'ai' ? 'AI/ML role' : 'Robotics role'); if (!skills.length && !jf.length && !roles.length) reasons.push(fieldHit === 'ai' ? 'AI/ML role' : 'robotics role'); }
+    if (j.relevant) add('domain', 8, 'AI / robotics domain');
+    // the posting text, when we have it
+    const post = j.description ? analyzePosting(j.description, p) : null;
+    if (post) {
+      const extra = post.matched.filter((x) => !skills.some((k) => k.toLowerCase() === x.toLowerCase()));
+      if (extra.length) { add('posting', Math.min(24, 6 * extra.length), extra.slice(0, 5).join(', ')); reasons.push(...extra.slice(0, 2)); }
+      gaps.push(...post.missing.slice(0, 6).map((m) => ({ k: 'skill', label: m })));
+    }
+    const capped = !skills.length && !jf.length && !roles.length && !(post && post.matched.length) && s > 30;
+    if (capped) s = 30;
+    if (NONTECH.test(j.title) && !roles.length) cut('nontech', 0.45, 'Not an engineering title'); // "Embedded … Sales Account Manager"
     if ((p.levels || []).length) {
       const jl = titleLevel(j.title) || j.levels || []; // "Senior …" in the title wins over a source's label
       const lv = jl.filter((l) => p.levels.includes(l));
-      if (lv.length) { s += 14; reasons.push(lv[0]); } else if (jl.length) mult *= 0.35;
+      if (lv.length) { add('level', 14, lv[0]); reasons.push(lv[0]); }
+      else if (jl.length) { cut('level', 0.35, `Level: ${jl[0]}`); gaps.push({ k: 'level', label: `${jl[0]} role (you want ${p.levels.join(' / ')})` }); }
     }
     if ((p.places || []).length && !p.places.includes('anywhere')) {
       const pl = placesOf(j.location, p).filter((x) => p.places.includes(x));
-      if (pl.length) { s += 14; reasons.push(placeLabel(pl[0], p)); } else mult *= 0.3;
+      if (pl.length) { add('place', 14, placeLabel(pl[0], p)); reasons.push(placeLabel(pl[0], p)); }
+      else { cut('place', 0.3, `Location: ${j.location || 'unknown'}`); gaps.push({ k: 'place', label: `Outside your places (${j.location || 'location unknown'})` }); }
     }
+    if (post && post.years && p.years != null && post.years > +p.years + 1) {
+      cut('years', 0.75, `Asks for ${post.years}+ years`); gaps.push({ k: 'years', label: `Asks for ${post.years}+ yrs (you have ${p.years})` });
+    }
+    if (post && post.visa === 'no' && p.home?.country && !placesOf(j.location, p).includes('home')) gaps.push({ k: 'visa', label: 'No visa sponsorship' });
     const cs = company ? scoreCompany(company, p) : null;
-    if (cs && cs.score) s += cs.score * 0.15;
-    return { score: clamp(s * mult), reasons: dedupe(reasons) };
+    if (cs && cs.score) add('company', cs.score * 0.15, `${company.name} fits you (${cs.score}%)`);
+    const raw = s * mult;
+    return { score: curve(raw), raw, reasons: dedupe(reasons), parts, penalties, gaps, capped, posting: post };
+  }
+
+  // ---- the posting text: what it asks for ----
+  // Technologies worth calling out when a posting asks for them and the profile doesn't list them.
+  const TECH_TERMS = ['Python', 'C++', 'Rust', 'Java', 'Scala', 'TypeScript', 'JavaScript', 'MATLAB', 'Simulink', 'CUDA', 'PyTorch', 'TensorFlow', 'JAX',
+    'Keras', 'scikit-learn', 'ONNX', 'TensorRT', 'OpenVINO', 'Triton', 'ROS 2', 'ROS', 'Gazebo', 'Isaac Sim', 'MuJoCo', 'MoveIt', 'Nav2', 'OpenCV', 'PCL',
+    'SLAM', 'Kalman filter', 'MPC', 'sensor fusion', 'motion planning', 'LiDAR', 'Kubernetes', 'Docker', 'Terraform', 'AWS', 'GCP', 'Azure', 'Spark',
+    'Kafka', 'Airflow', 'SQL', 'MLflow', 'Ray', 'LangChain', 'Hugging Face', 'LLM', 'RAG', 'reinforcement learning', 'computer vision', 'NLP', 'RTOS',
+    'embedded C', 'FPGA', 'Verilog', 'VHDL', 'Linux', 'CI/CD', 'distributed training', 'React', 'Node.js', 'Bazel', 'CMake', 'Yocto', 'AUTOSAR', 'CAN bus'];
+  const YEARS_RE = /(\d{1,2})\s*\+?\s*(?:(?:-|–|to)\s*\d{1,2}\s*)?(?:years?|yrs?)\b[^.\n]{0,40}?\b(?:experience|exp\b|industry|professional|working)/gi;
+  const SALARY_RE = /(?:[$€£]|usd|eur|gbp)\s?\d{2,3}(?:[,.]\d{3}|k)(?:\s*(?:-|–|to)\s*(?:[$€£]|usd|eur|gbp)?\s?\d{2,3}(?:[,.]\d{3}|k))?/i;
+  function analyzePosting(text, p) {
+    const t = String(text || ''); if (!t.trim()) return null;
+    const years = [...t.matchAll(YEARS_RE)].map((m) => +m[1]).filter((n) => n >= 1 && n <= 15);
+    const degree = /\b(ph\.?\s?d|doctorate)\b/i.test(t) ? 'PhD' : /\bmaster'?s\b|\bm\.?\s?sc?\b|\bms degree\b/i.test(t) ? "Master's" : /\bbachelor'?s?\b|\bb\.?\s?sc?\b|\bbs degree\b|\bundergraduate degree\b/i.test(t) ? "Bachelor's" : '';
+    const noVisa = /(unable|not able|cannot|can't|do not|does not|don't|won't|will not|are not able)\s+(to\s+)?(provide\s+|offer\s+)?(visa\s+)?sponsor|no (visa )?sponsorship|without (the need for )?(visa )?sponsorship|must (already )?(be|have) (legally )?(authori[sz]ed|the right) to work/i.test(t);
+    const yesVisa = !noVisa && /visa sponsorship (is )?(available|provided|offered)|(we|will) sponsor|relocation (support|assistance|package)/i.test(t);
+    const mode = /\bhybrid\b/i.test(t) ? 'Hybrid' : /\b(fully remote|remote[- ]first|100% remote|work from anywhere)\b/i.test(t) ? 'Remote' : /\b(on-?site|in[- ]office|in person)\b/i.test(t) ? 'On-site' : /\bremote\b/i.test(t) ? 'Remote' : '';
+    const salary = (t.match(SALARY_RE) || [''])[0];
+    const mine = [...(p?.skills || []), ...(p?.roles || []), ...(p?.focus || [])];
+    const matched = hitsOf(p?.skills || [], t);
+    const covered = (term) => mine.some((s) => s && (termRe(s).test(term) || termRe(term).test(s)));
+    const missing = TECH_TERMS.map((term) => [term, (t.match(new RegExp(termRe(term).source, 'gi')) || []).length])
+      .filter(([term, n]) => n > 0 && !covered(term)).sort((a, b) => b[1] - a[1]).map(([term]) => term)
+      .filter((term, i, a) => !a.some((o) => o !== term && o.length > term.length && termRe(term).test(o))); // "ROS 2" covers "ROS"
+    return { years: years.length ? Math.min(...years) : null, degree, visa: noVisa ? 'no' : yesVisa ? 'yes' : '', mode, salary, matched, missing };
   }
 
   // Does this title look like something this person would want? Used by the scrapers to decide which postings to keep.
@@ -241,6 +288,6 @@
   const scrubPlaces = (t) => String(t || '').split(/\s*[,;·]\s*(?![^()]*\))/).filter((x) => !isExcludedPlace(x)).join(', ');
 
   root.NemoMatch = { DEFAULT_PROFILE, PLACES, LEVELS, COUNTRIES, FIELD_RE, countryByName, homeRe, homeLabel, normalizeProfile, placesOf, placeLabel, isHomeCompany,
-    hasProfile: has, scoreCompany, scoreJob, termRe, roleHits, titleWanted, deriveSearches, DEFAULT_SEARCHES,
+    hasProfile: has, scoreCompany, scoreJob, analyzePosting, curve, TECH_TERMS, titleLevel, termRe, roleHits, titleWanted, deriveSearches, DEFAULT_SEARCHES,
     isExcludedPlace, isExcludedOrg, isExcludedCompany, isExcludedJob, scrubPlaces, cleanOrgName };
 })(typeof window !== 'undefined' ? window : globalThis);
