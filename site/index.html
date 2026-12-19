@@ -723,6 +723,30 @@ main > section:not(.hidden) { animation: page-in .22s var(--out) both; }
   .aurora { display: none; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+/* ---------- performance ---------- */
+.perf-controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.perf-next { padding: 14px 16px; margin-bottom: 14px; }
+.perf-next h3 { margin: 0 0 8px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+.perf-next ol { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 6px; font-size: 13.5px; }
+.perf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 14px; align-items: start; }
+.perf-col { padding: 14px; }
+.perf-col h3 { margin: 0; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+.perf-col .k, .perf-detail .k { color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.perf-sub { margin: 2px 0 8px; }
+.perf-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 90px 30px 76px; gap: 10px; align-items: center; padding: 7px 6px; margin: 0 -6px; border-radius: 10px; cursor: pointer; font-size: 13px; }
+.perf-row:hover, .perf-row.open { background: var(--surface-2); }
+.perf-rank { color: var(--text-3); font-variant-numeric: tabular-nums; text-align: right; font-size: 12px; }
+.perf-name { font-weight: 600; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.perf-name .ti { width: 14px; height: 14px; color: var(--good); }
+.perf-meta { color: var(--text-3); font-size: 12px; margin-top: 2px; }
+.perf-bar { height: 8px; }
+.perf-row.missing .bar-fill { background: var(--warn); }
+.perf-row.have .bar-fill { background: var(--good); }
+.perf-v { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.perf-detail { padding: 4px 8px 12px 36px; display: grid; gap: 6px; }
+.perf-detail .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.perf-more { margin-top: 6px; }
+@media (max-width: 640px) { .perf-grid { grid-template-columns: 1fr; } .perf-row { grid-template-columns: 22px minmax(0, 1fr) 30px; } .perf-row .perf-bar, .perf-row > :last-child:not(.perf-v) { display: none; } }
 </style>
 </head>
 <body>
@@ -740,6 +764,7 @@ main > section:not(.hidden) { animation: page-in .22s var(--out) both; }
       <button class="tab" data-tab="tracker" role="tab"><svg class="ti" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>Tracker <span class="count" id="cnt-tracker"></span></button>
       <button class="tab" data-tab="discover" role="tab"><svg class="ti" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>Discover</button>
       <button class="tab" data-tab="insights" role="tab"><svg class="ti" viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></svg>Insights</button>
+      <button class="tab" data-tab="performance" role="tab"><svg class="ti" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Performance</button>
       <button class="tab" data-tab="profile" role="tab"><svg class="ti" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>My profile</button>
     </nav>
     <div class="side-foot"><button class="side-tip" type="button" data-act="shortcuts"><kbd>?</kbd> Keyboard shortcuts</button></div>
@@ -895,6 +920,11 @@ main > section:not(.hidden) { animation: page-in .22s var(--out) both; }
   <section class="page hidden" id="tab-insights">
     <div class="ins-nav" id="insNav"></div>
     <div id="insOut"></div>
+  </section>
+
+  <!-- ================= PERFORMANCE ================= -->
+  <section class="page hidden" id="tab-performance">
+    <div id="perfOut"></div>
   </section>
 </main>
   </div>
