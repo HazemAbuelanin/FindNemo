@@ -836,13 +836,18 @@ main > section:not(.hidden) { animation: page-in .22s var(--out) both; }
       <select class="select" id="jobSource"><option value="">All sources</option><option value="curated">Curated (verified Dec 2026)</option><option value="ats">Company job boards (live)</option><option value="linkedin">LinkedIn (live)</option></select>
       <select class="select" id="jobScope"><option value="">Anywhere</option></select>
       <select class="select" id="jobLevel"><option value="">Any level</option><option>Intern</option><option>Entry / new grad</option><option>Mid</option><option>Senior</option><option>Staff / principal</option></select>
-      <select class="select" id="jobSort" aria-label="Sort jobs"><option value="auto">Sort: Best fit, then newest</option><option value="new">Sort: Newest first</option></select>
+      <select class="select" id="jobArrived" aria-label="When the job arrived" title="When Find Nemo first saw the job (or when it was posted, if it was never seen by your server)"><option value="">Arrived: any time</option><option value="1">Arrived: last 24 hours</option><option value="3">Arrived: last 3 days</option><option value="7">Arrived: last 7 days</option><option value="14">Arrived: last 2 weeks</option><option value="30">Arrived: last 30 days</option><option value="older30">Arrived: over 30 days ago</option></select>
+      <select class="select" id="jobMode" aria-label="Work mode" title="Work mode, as the posting's title, location or tags state it"><option value="">Any work mode</option><option value="Remote">Remote</option><option value="Hybrid">Hybrid</option><option value="On-site">On-site</option></select>
+      <select class="select" id="jobMinScore" aria-label="Minimum match" title="Only jobs that score at least this much against your profile"><option value="">Any match %</option><option value="50">Match 50%+</option><option value="70">Match 70%+</option><option value="85">Match 85%+</option></select>
+      <select class="select" id="jobSort" aria-label="Sort jobs"><option value="auto">Sort: Best fit, then newest</option><option value="new">Sort: Newest posting</option><option value="arrived">Sort: Newest arrival</option><option value="score">Sort: Highest match</option><option value="company">Sort: Company A–Z</option></select>
+      <button class="btn sm ghost" id="jobClear" type="button" title="Reset every job filter">Clear filters</button>
     </div>
     <div class="toggles" role="group" aria-label="Job filters">
       <label class="tgl" title="Only jobs that match your profile, best first"><input type="checkbox" id="jobMatch"><span>Matches me</span></label>
       <label class="tgl" title="AI / ML / robotics / embedded titles, plus the titles and skills in your profile"><input type="checkbox" id="jobRelevant" checked><span>Relevant roles</span></label>
-      <label class="tgl" title="First seen by your server in the last 7 days"><input type="checkbox" id="jobNew"><span>New this week</span></label>
       <label class="tgl"><input type="checkbox" id="jobOpen" checked><span>Hide closed</span></label>
+      <label class="tgl" title="Only postings that list a salary or pay range"><input type="checkbox" id="jobComp"><span>Shows pay</span></label>
+      <label class="tgl" title="Hide jobs you marked Applied, Interviewing, Offer or Rejected"><input type="checkbox" id="jobHideApplied"><span>Hide applied</span></label>
       <label class="tgl" title="Hide jobs you dismissed from the Inbox"><input type="checkbox" id="jobHideDismissed" checked><span>Hide dismissed</span></label>
       <label class="tgl" title="Include every posting the server has ever seen, including closed ones"><input type="checkbox" id="jobArchive"><span>Archive (all ever seen)</span></label>
     </div>

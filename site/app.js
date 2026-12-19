@@ -749,6 +749,9 @@ function allJobs() {
 }
 const savedJobOf = (k) => S.savedJobs[k] || SAVED?.jobs[k];
 const isNewJob = (j, days = 7) => j.firstSeen && Date.parse(j.firstSeen) > Date.now() - days * 864e5;
+// When a job reached Find Nemo: first seen by the server, else when it was posted (curated / browser-loaded jobs)
+const arrivedAt = (j) => Date.parse(j.firstSeen) || Date.parse(j.postedAt) || (typeof j.posted === 'number' ? j.posted : Date.parse(j.posted)) || 0;
+const workModeOf = (j) => { const t = [j.title, j.location, j.team].join(' '); return /\bhybrid\b/i.test(t) ? 'Hybrid' : /\bremote\b|work from home|\bwfh\b/i.test(t) ? 'Remote' : /\bon-?site\b|in[- ]office/i.test(t) ? 'On-site' : ''; };
 // The jobs a row was drawn for, so the job drawer can find ad-hoc ones too (e.g. a company's live openings)
 const ROW_JOBS = new Map();
 const isDismissedJob = (k) => !!(S.hiddenJobs?.[k] || SAVED?.dismissed?.jobs?.[k]);
@@ -764,7 +767,7 @@ function jobRow(j, opts = {}) {
   return `<div class="job-row" data-key="${esc(j.key)}">
     ${avatar(j.company)}
     <div style="min-width:0"><div class="t">${isNewJob(j, 3) ? '<span class="pill hiring" title="First seen ' + esc(ago(j.firstSeen)) + '">new</span>' : ''}<button class="jt" data-act="open-job" data-key="${esc(j.key)}" title="Details, match breakdown and posting text (o)">${esc(j.title)}</button>${url ? `<a class="ext" href="${esc(url)}" target="_blank" rel="noopener" title="Open the original posting" aria-label="Open the original posting">${ic('ext')}</a>` : ''}</div>
-      <div class="sub"><span class="${c ? 'company-link' : ''}" ${c ? `data-act="open" data-id="${esc(c.id)}"` : ''}>${ic('building')}${esc(j.company)}</span>${j.location ? `<span>${ic('pin')}${esc(j.location)}</span>` : ''}${j.team ? `<span>${ic('team')}${esc(String(j.team).slice(0, 60))}</span>` : ''}${j.comp ? `<span>${ic('money')}${esc(j.comp)}</span>` : ''}${j.visa ? `<span>Visa: ${esc(j.visa)}</span>` : ''}${posted ? `<span>${ic('clock')}${esc(posted)}</span>` : ''}${j.alsoOn?.length ? `<span title="The same posting is also on ${esc(j.alsoOn.join(', '))}">${ic('link')}also on ${esc(j.alsoOn.map((x) => (x === 'linkedin' ? 'LinkedIn' : x)).join(', '))}</span>` : ''}</div>
+      <div class="sub"><span class="${c ? 'company-link' : ''}" ${c ? `data-act="open" data-id="${esc(c.id)}"` : ''}>${ic('building')}${esc(j.company)}</span>${j.location ? `<span>${ic('pin')}${esc(j.location)}</span>` : ''}${j.team ? `<span>${ic('team')}${esc(String(j.team).slice(0, 60))}</span>` : ''}${j.comp ? `<span>${ic('money')}${esc(j.comp)}</span>` : ''}${j.visa ? `<span>Visa: ${esc(j.visa)}</span>` : ''}${posted ? `<span${j.firstSeen ? ` title="Arrived in Find Nemo ${esc(ago(j.firstSeen))}"` : ''}>${ic('clock')}${esc(posted)}</span>` : ''}${opts.arrived && j.posted && j.firstSeen ? `<span>arrived ${esc(ago(j.firstSeen))}</span>` : ''}${j.alsoOn?.length ? `<span title="The same posting is also on ${esc(j.alsoOn.join(', '))}">${ic('link')}also on ${esc(j.alsoOn.map((x) => (x === 'linkedin' ? 'LinkedIn' : x)).join(', '))}</span>` : ''}</div>
       ${j.stack ? `<div class="sub">${esc(j.stack)}</div>` : ''}
       ${opts.reasons && m && m.reasons.length ? `<div class="chipline">${m.reasons.slice(0, 4).map((r) => `<span class="chip-s good">${esc(r)}</span>`).join('')}${(m.gaps || []).slice(0, 2).map((g) => `<span class="chip-s gap">${esc(g.label)}</span>`).join('')}</div>` : ''}</div>
     <div class="side">${opts.triage ? `<span class="triage"><button class="btn sm ghost" data-act="job-applied" data-key="${esc(j.key)}" title="I applied (a)">${ic('send')}</button><button class="btn sm ghost" data-act="job-dismiss" data-key="${esc(j.key)}" title="Not for me (d)">${ic('x')}</button></span>` : ''}${mine && mine !== 'To apply' ? `<span class="pill strong">${esc(mine)}</span>` : ''}${j.archived && j.status !== 'Closed' ? '<span class="pill" title="Not in the latest scrape">archived</span>' : ''}${(j.levels || []).map((l) => `<span class="pill violet">${esc(l)}</span>`).join('')}<span class="pill ${j.status === 'Closed' ? 'bad' : j.source === 'curated' ? '' : 'teal'}">${esc(j.status === 'Closed' ? 'Closed' + (j.closedAt ? ' ' + j.closedAt.slice(0, 10) : '') : src)}</span><button class="star ${S.savedJobs[j.key] ? 'on' : saved ? 'auto' : ''}" data-act="save-job" data-key="${esc(j.key)}" title="${S.savedJobs[j.key] ? 'Saved by you, click to remove' : saved ? 'Auto-saved for you, click to keep it to apply' : 'Save job'} (s)" aria-pressed="${!!S.savedJobs[j.key]}">${saved ? '★' : '☆'}</button>${showScore ? scoreRing(m) : ''}</div>
@@ -774,21 +777,29 @@ let JOB_LIMIT = 150;
 function renderJobs() {
   const m = textMatcher($('#jobQ').value);
   const src = $('#jobSource').value, scope = $('#jobScope').value, level = $('#jobLevel').value;
-  const relOnly = $('#jobRelevant').checked, openOnly = $('#jobOpen').checked, newOnly = $('#jobNew').checked, matchOnly = $('#jobMatch').checked && HAS_PROFILE();
+  const relOnly = $('#jobRelevant').checked, openOnly = $('#jobOpen').checked, matchOnly = $('#jobMatch').checked && HAS_PROFILE();
+  const arrived = $('#jobArrived').value, mode = $('#jobMode').value, minScore = HAS_PROFILE() ? +$('#jobMinScore').value || 0 : 0;
+  const compOnly = $('#jobComp').checked, hideApplied = $('#jobHideApplied').checked;
+  const cutoff = arrived === 'older30' ? Date.now() - 30 * 864e5 : arrived ? Date.now() - +arrived * 864e5 : 0;
+  const arrivedOk = (j) => { if (!arrived) return true; const t = arrivedAt(j); return arrived === 'older30' ? t && t <= cutoff : t > cutoff; };
   const hideDismissed = $('#jobHideDismissed').checked && !$('#jobArchive').checked; const sortBy = $('#jobSort').value;
   if ($('#jobArchive').checked && !ARCHIVE && SERVER) { $('#jobList').innerHTML = '<div class="empty"><span class="spinner"></span> Loading every posting ever seen…</div>'; fetch('/api/archive').then((r) => r.json()).then((a) => { ARCHIVE = a; renderJobs(); }).catch(() => toast('Could not load the archive')); return; }
   const all = allJobs();
   const list = all.filter((j) => (!src || j.source === src) && (!scope || (scope === 'home') === jobIsHome(j)) && (!level || (j.levels || []).includes(level))
-    && (!relOnly || j.relevant) && (!openOnly || j.status !== 'Closed') && (!newOnly || isNewJob(j)) && (!matchOnly || (jobMatch(j)?.score || 0) >= PROFILE().minJob)
+    && (!relOnly || j.relevant) && (!openOnly || j.status !== 'Closed') && arrivedOk(j) && (!matchOnly || (jobMatch(j)?.score || 0) >= PROFILE().minJob)
+    && (!minScore || (jobMatch(j)?.score || 0) >= minScore) && (!mode || workModeOf(j) === mode) && (!compOnly || String(j.comp || '').trim())
+    && (!hideApplied || !['Applied', 'Interviewing', 'Offer', 'Rejected'].includes(S.savedJobs[j.key]?.status))
     && (!hideDismissed || !isDismissedJob(j.key)) && (!m || m([j.title, j.company, j.location, j.team, j.stack, (j.levels || []).join(' ')].join(' '))));
   const order = { linkedin: 0, ats: 1, curated: 2 };
   const when = (j) => Date.parse(j.postedAt || j.posted) || Date.parse(j.firstSeen) || (typeof j.posted === 'number' ? j.posted : 0);
   const fit = (j) => { const x = jobMatch(j); return x ? x.raw ?? x.score : 0; };
-  list.sort((a, b) => (sortBy !== 'new' && matchOnly ? fit(b) - fit(a) : 0) || when(b) - when(a) || order[a.source] - order[b.source]);
+  const byFit = sortBy === 'score' || (sortBy === 'auto' && (matchOnly || minScore));
+  list.sort((a, b) => (sortBy === 'company' ? String(a.company || '').localeCompare(String(b.company || '')) : 0)
+    || (sortBy === 'arrived' ? arrivedAt(b) - arrivedAt(a) : 0) || (byFit ? fit(b) - fit(a) : 0) || when(b) - when(a) || order[a.source] - order[b.source]);
   $('#cnt-jobs').textContent = list.length;
   const liveN = all.length - D.jobs.length;
   $('#jobCountNote').innerHTML = `${plural(list.length, 'job')} shown · ${D.jobs.length} curated${liveN ? ` + ${liveN} live` : ' — load live openings above for many more'}${ARCHIVE && $('#jobArchive').checked ? ` · archive: ${Object.keys(ARCHIVE.jobs).length.toLocaleString()} postings kept since ${esc((Object.values(ARCHIVE.jobs).reduce((m, a) => (a.firstSeen && a.firstSeen < m ? a.firstSeen : m), '9999')).slice(0, 10))}` : ''}${!HAS_PROFILE() ? ' · <a href="#" data-act="profile">Set up your profile</a> to see which jobs match you' : ''}`;
-  $('#jobList').innerHTML = list.length ? list.slice(0, JOB_LIMIT).map((j) => jobRow(j, { reasons: matchOnly })).join('') + (list.length > JOB_LIMIT ? `<div style="text-align:center;padding:12px"><button class="btn" data-act="more-jobs">Show more (${list.length - JOB_LIMIT} left)</button></div>` : '')
+  $('#jobList').innerHTML = list.length ? list.slice(0, JOB_LIMIT).map((j) => jobRow(j, { reasons: matchOnly, arrived: sortBy === 'arrived' || !!arrived })).join('') + (list.length > JOB_LIMIT ? `<div style="text-align:center;padding:12px"><button class="btn" data-act="more-jobs">Show more (${list.length - JOB_LIMIT} left)</button></div>` : '')
     : `<div class="empty"><div class="empty-art">${ic('inbox')}</div><h3>No jobs match</h3><p>Loosen the filters, or open “Sources &amp; live search” to load more openings.</p></div>`;
   restoreSelection();
   // job site links
@@ -2168,7 +2179,13 @@ async function init() {
   ['jobQ'].forEach((id) => $('#' + id).addEventListener('input', renderJobsDebounced));
   $('#exportDataBtn').onclick = openExport;
   if (!SERVER) $('#sourcesBox').open = true;
-  ['jobSource', 'jobScope', 'jobLevel', 'jobRelevant', 'jobOpen', 'jobNew', 'jobMatch', 'jobArchive', 'jobHideDismissed', 'jobSort'].forEach((id) => $('#' + id).addEventListener('change', () => { JOB_LIMIT = 150; renderJobs(); animateIn($('#jobList')); }));
+  const JOB_FILTERS = ['jobSource', 'jobScope', 'jobLevel', 'jobArrived', 'jobMode', 'jobMinScore', 'jobRelevant', 'jobOpen', 'jobComp', 'jobHideApplied', 'jobMatch', 'jobArchive', 'jobHideDismissed', 'jobSort'];
+  JOB_FILTERS.forEach((id) => $('#' + id).addEventListener('change', () => { JOB_LIMIT = 150; renderJobs(); animateIn($('#jobList')); }));
+  $('#jobClear').addEventListener('click', () => {
+    $('#jobQ').value = '';
+    for (const id of JOB_FILTERS) { const el = $('#' + id); if (el.type === 'checkbox') el.checked = el.defaultChecked; else el.selectedIndex = 0; }
+    JOB_LIMIT = 150; renderJobs(); animateIn($('#jobList'));
+  });
   $('#loadAtsBtn').onclick = loadAllBoards;
   $('#liForm').onsubmit = (e) => { $('#liForm').dataset.remote = ''; linkedInSearch(e); };
   $('#discoverForm').onsubmit = runDiscover;
