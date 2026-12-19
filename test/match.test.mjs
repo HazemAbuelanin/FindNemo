@@ -93,3 +93,34 @@ test('deriveSearches: titles in home country plus remote', () => {
   assert.ok(s.some((q) => q.location === 'Egypt' && q.keywords === 'Robotics Software Engineer'));
   assert.ok(s.some((q) => q.remote));
 });
+
+test('skillMentions: reads required vs nice-to-have sections, the title, and ambiguous words in context', () => {
+  const text = `**About the role**We build robots.\n**Requirements**\n* 3+ years of C++ and Python\n* Experience with ROS2 and SLAM\n* Bachelor's degree in CS\n**Nice to have**\n* Kubernetes\n* Master's or PhD\n**Benefits**\n* We can sponsor a gym pass`;
+  const m = M.skillMentions('Perception Engineer', text);
+  assert.equal(m.get('C++'), 1);
+  assert.equal(m.get('Python'), 1);
+  assert.equal(m.get('ROS 2'), 1);
+  assert.ok(!m.has('ROS'), 'ROS2 is not plain ROS');
+  assert.equal(m.get('Kubernetes'), 0.5);
+  assert.equal(m.get('Perception'), 2, 'in the title');
+  assert.equal(m.get("Bachelor's degree"), 1, 'the lowest degree named is the requirement');
+  assert.equal(m.get('PhD'), 0.5);
+  assert.ok(!m.has('CAN bus'), '"can" is not CAN bus');
+});
+
+test('skillReport: ranks gaps and strengths, and a profile skill covers its catalog entry', () => {
+  const rows = [
+    ['Robotics Engineer', '**Requirements**\n* Python\n* ROS 2\n* C++'],
+    ['Perception Engineer', '**Requirements**\n* Python\n* SLAM\n**Nice to have**\n* Docker'],
+    ['ML Engineer', '**Requirements**\n* Python\n* PyTorch\n* Master\'s degree'],
+  ].map(([title, text], i) => { const j = { key: 'k' + i, title, description: text }; return { key: j.key, title, company: 'Co' + i, m: M.scoreJob(j, profile, null, []), mentions: M.skillMentions(title, text), at: i }; });
+  const r = M.skillReport(rows, profile, { mode: 'equal' });
+  assert.equal(r.missing[0].name, 'Python', 'asked everywhere, not in the profile');
+  assert.equal(r.missing[0].share, 1);
+  assert.ok(r.have.some((x) => x.name === 'ROS 2') && r.have.some((x) => x.name === 'PyTorch'));
+  const docker = r.missing.find((x) => x.name === 'Docker'), slam = r.have.find((x) => x.name === 'SLAM');
+  assert.ok(docker.importance < slam.importance, 'nice-to-have counts less than required');
+  assert.ok(r.coverage > 0 && r.coverage < 1);
+  const q = M.skillReport(rows, { ...profile, quals: ['PhD'] }, { mode: 'equal' });
+  assert.ok(r.missing.some((x) => x.name === "Master's degree") && q.have.some((x) => x.name === "Master's degree"), 'a PhD covers lower degrees');
+});

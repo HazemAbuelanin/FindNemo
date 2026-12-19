@@ -49,6 +49,7 @@ const ICON = {
   spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
   download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>', link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>', globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  trend: '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
   key: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
 };
 const ic = (n, cls = 'ti') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
@@ -910,7 +911,7 @@ function toggleTheme() {
 }
 function cmdkGroups(q) {
   const ql = q.trim().toLowerCase(); const groups = [];
-  const nav = [['inbox', 'Inbox', 'inbox'], ['companies', 'Companies', 'building'], ['jobs', 'Jobs', 'team'], ['tracker', 'Tracker', 'check'], ['discover', 'Discover', 'globe'], ['insights', 'Insights', 'spark'], ['profile', 'My profile', 'team']]
+  const nav = [['inbox', 'Inbox', 'inbox'], ['companies', 'Companies', 'building'], ['jobs', 'Jobs', 'team'], ['tracker', 'Tracker', 'check'], ['discover', 'Discover', 'globe'], ['insights', 'Insights', 'spark'], ['performance', 'Performance', 'trend'], ['profile', 'My profile', 'team']]
     .map(([t, l, i]) => ({ label: `Go to ${l}`, sub: PAGE_TITLES[t]?.[1], icon: i, run: () => switchTab(t) }));
   const actions = [
     { label: 'Export data…', sub: 'CSV / JSON of companies, jobs, saved matches, tracker', icon: 'download', run: openExport },
@@ -1688,7 +1689,7 @@ function readProfileForm() {
     ...(PROF_DRAFT || {}),
     name: f.pname.value.trim(), headline: f.headline.value.trim(), roles: splitList(f.roles.value), years: f.years.value === '' ? null : +f.years.value,
     home: { country: f.homeCountry.value.trim(), cities: splitList(f.homeCities.value) },
-    skills: splitList(f.skills.value), exclude: splitList(f.exclude.value), focus: all('focus'), fields: all('fields'), places: all('places'), levels: all('levels'), sectors: all('sectors'),
+    skills: splitList(f.skills.value), quals: splitList(f.quals.value), exclude: splitList(f.exclude.value), focus: all('focus'), fields: all('fields'), places: all('places'), levels: all('levels'), sectors: all('sectors'),
     searches: textToSearches(f.searches.value),
     minJob: +f.minJob.value, minCompany: +f.minCompany.value, autoJobs: f.autoJobs.checked, autoCompanies: f.autoCompanies.checked, notify: f.notify.checked,
   };
@@ -1723,6 +1724,7 @@ function renderProfileTab() {
     <label><span>Years of experience ${note('years')}</span><input class="input" name="years" type="number" min="0" max="50" step="0.5" value="${p.years ?? ''}"></label>
     <div></div>
     <label class="full"><span>Skills & keywords ${note('skills')}</span><textarea class="input" name="skills" rows="2">${esc(listStr(p.skills))}</textarea></label>
+    <label class="full"><span>Qualifications <span class="muted small">(comma separated, e.g. Bachelor's degree, Fluent English, Research publications; used by the Performance tab)</span></span><input class="input" name="quals" value="${esc(listStr(p.quals))}"></label>
     <div class="full"><div class="small muted" style="margin-bottom:6px">Focus areas ${note('focus')}</div><div class="tags">${cb('focus', p.focus, FOCUS_LIST)}</div></div>
     <div><div class="small muted" style="margin-bottom:6px">Fields</div><div class="tags">${cb('fields', p.fields, ['ai', 'robotics'], fieldLabel)}</div></div>
     <div><div class="small muted" style="margin-bottom:6px">Where I'd work</div><div class="tags">${cb('places', p.places, Object.keys(NM.PLACES), (k) => (k === 'home' ? (p.home.country ? NM.homeLabel(p) : '🏠 My country') : NM.PLACES[k].label))}</div></div>
@@ -1858,6 +1860,112 @@ function renderInsights() {
 }
 
 /* ======================================================================
+   PERFORMANCE TAB — the skills & qualifications postings ask for: what you have, what to build next
+   ====================================================================== */
+const PERF = { mode: 'fit', scope: 'all', cat: 'all', open: '', more: { missing: false, have: false } };
+const PERF_MENTIONS = new Map(); // job key → { sig, title, text, mentions }: what each posting asks for, read once
+let PERF_RESULT = null, PERF_SIG = '', PERF_BUSY = false;
+// Every posting we can read in full: saved ones (with their text), ones opened in this session, and the curated list (its stack).
+function perfJobs() {
+  const out = new Map();
+  for (const [k, x] of Object.entries(SAVED?.jobs || {})) if (x.description && x.job) out.set(k, { j: { ...x.job, key: k }, text: x.description });
+  for (const [k, t] of JOB_TEXT) if (!out.has(k)) { const j = findJob(k); if (j) out.set(k, { j, text: t }); }
+  for (const j of D.jobs) { const k = 'cur:' + j.id; if (!out.has(k)) out.set(k, { j: { ...j, key: k, source: 'curated', relevant: true, team: j.focus || '' }, text: [j.stack, j.experience].filter(Boolean).join('\n'), title: `${j.title} ${j.stack || ''}` }); }
+  return [...out.values()].filter(({ j }) => !NM.isExcludedJob(j) && !isDismissedJob(j.key) && (PERF.scope !== 'home' || jobIsHome(j)));
+}
+const perfSig = () => JSON.stringify([PERF.mode, PERF.scope, PROFILE(), Object.keys(SAVED?.jobs || {}).length, JOB_TEXT.size, Object.keys(S.hiddenJobs || {}).length]);
+async function computePerf() {
+  const p = PROFILE(); const extra = NM.extraSkillItems(p); const sig = extra.map((x) => x.name).join('|');
+  const list = perfJobs(); const rows = [];
+  for (let i = 0; i < list.length; i++) {
+    const { j, text, title } = list[i]; let c = PERF_MENTIONS.get(j.key);
+    if (!c || c.sig !== sig) { c = { sig, mentions: NM.skillMentions(title || j.title, text, extra) }; PERF_MENTIONS.set(j.key, c); }
+    rows.push({ key: j.key, title: j.title, company: j.company, m: jobMatch(j), mentions: c.mentions, at: arrivedAt(j) });
+    if (i % 80 === 79) await new Promise((r) => setTimeout(r)); // stay responsive while reading a thousand postings
+  }
+  return NM.skillReport(rows, p, { mode: PERF.mode, minJob: p.minJob, extra });
+}
+async function renderPerformance(force) {
+  const out = $('#perfOut'); if (!out) return;
+  if (!HAS_PROFILE()) { out.innerHTML = `<div class="empty"><div class="empty-art">${ic('team')}</div><h3>Set up your profile first</h3><p>Performance compares what employers ask for with the skills in your profile.</p><button class="btn primary" data-act="profile">Set up my profile</button></div>`; return; }
+  const sig = perfSig();
+  if (force || !PERF_RESULT || sig !== PERF_SIG) {
+    if (PERF_BUSY) return; PERF_BUSY = true;
+    out.innerHTML = `<div class="empty"><span class="spinner"></span> Reading ${plural(perfJobs().length, 'posting')} for the skills they ask for…</div>`;
+    try { PERF_RESULT = await computePerf(); PERF_SIG = sig; } finally { PERF_BUSY = false; }
+    if (TAB !== 'performance') return;
+    if (perfSig() !== PERF_SIG) return renderPerformance();
+  }
+  out.innerHTML = perfHtml(PERF_RESULT);
+}
+const pct = (x) => `${Math.round(x * 100)}%`;
+function perfRow(x, max, kind) {
+  const open = PERF.open === x.name;
+  const meta = [`asked in <b>${pct(x.share)}</b> of postings (${x.n})`, `must-have in ${pct(x.mustShare)}`,
+    kind === 'missing' && x.unlock ? `<b>${plural(x.unlock, 'job')}</b> would reach your ${PROFILE().minJob}% match` : '',
+    kind === 'missing' && !x.unlock && x.avgLift >= 1 ? `+${x.avgLift.toFixed(0)} pts on those jobs` : ''].filter(Boolean).join(' · ');
+  const rising = x.rising ? `<span class="pill warn" title="Asked in ${pct(x.shareNew)} of the newer postings vs ${pct(x.shareOld)} of the older ones">↑ rising</span>` : '';
+  return `<div class="perf-row ${kind} ${open ? 'open' : ''}" data-act="perf-open" data-k="${esc(x.name)}" title="Importance ${x.importance.toFixed(1)}: share of postings asking for it, weighted by how strongly they ask${PERF.mode === 'fit' ? ' and how well each job fits you' : ''}">
+    <span class="perf-rank">${x.rank}</span>
+    <div class="perf-main"><div class="perf-name">${kind === 'have' ? ic('check') : ''}${esc(x.name)} <span class="chip-s">${esc(x.cat)}</span>${rising}</div><div class="perf-meta">${meta}</div></div>
+    <span class="bar-track perf-bar"><span class="bar-fill" style="display:block;width:${Math.max(2, (x.importance / max) * 100)}%"></span></span>
+    <span class="perf-v">${x.importance.toFixed(0)}</span>
+    ${kind === 'missing' ? `<button class="btn sm ghost" data-act="perf-have" data-k="${esc(x.name)}" data-q="${x.cat === 'Qualifications' ? 1 : ''}" title="Add it to your profile">I have it</button>` : '<span></span>'}
+  </div>${open ? `<div class="perf-detail">
+    ${x.companies.length ? `<div class="k">Who asks for it</div><div class="tags">${x.companies.map((c) => { const co = findCompanyByName(c); return co ? `<span class="tag" data-act="open" data-id="${esc(co.id)}">${esc(c)}</span>` : `<span class="tag" style="cursor:default">${esc(c)}</span>`; }).join('')}</div>` : ''}
+    <div class="k">Postings that ask for it${PERF.mode !== 'equal' ? ', best fit first' : ''}</div>
+    ${x.jobs.map((j) => `<div class="mini-row"><a href="#" class="lnk" data-act="open-job" data-key="${esc(j.key)}"><span>${esc(j.title)} <span class="muted">· ${esc(j.company || '')}</span></span></a><span class="small muted">${j.s === 2 ? 'in the title' : j.s >= 1 ? 'required' : j.s <= 0.5 ? 'nice to have' : 'mentioned'}${j.score != null ? ` · ${j.score}%` : ''}</span></div>`).join('')}
+  </div>` : ''}`;
+}
+function perfHtml(r) {
+  const p = PROFILE();
+  if (!r.n) return `<div class="empty"><div class="empty-art">${ic('inbox')}</div><h3>No postings to read yet</h3><p>${SERVER ? 'The server saves the full text of matching jobs as it finds them. Check back after the next scrape, or open a few jobs to read their postings.' : 'Open Find Nemo through its server: it keeps the full posting text this analysis needs.'}</p></div>`;
+  const inCat = (x) => PERF.cat === 'all' || x.cat === PERF.cat || (PERF.cat === 'skills' && x.cat !== 'Qualifications');
+  const miss = r.missing.filter(inCat), have = r.have.filter(inCat);
+  const max = Math.max(1, ...r.items.filter(inCat).map((x) => x.importance));
+  const list = (arr, kind) => { const lim = PERF.more[kind] ? arr.length : 15; return arr.slice(0, lim).map((x) => perfRow(x, max, kind)).join('')
+    + (arr.length > lim ? `<button class="btn sm ghost perf-more" data-act="perf-more" data-k="${kind}">Show all ${arr.length}</button>` : '') || '<div class="muted small" style="padding:8px 0">Nothing in this category.</div>'; };
+  // what to work on next: the most important gaps, technical ones first
+  const nextSkills = r.missing.filter((x) => x.cat !== 'Qualifications').slice(0, 3);
+  const nextQual = r.missing.find((x) => x.cat === 'Qualifications' && !/clearance|licen|travel/i.test(x.name));
+  const why = (x) => `asked in ${pct(x.share)} of these postings, a must-have in ${pct(x.mustShare)} of them${x.unlock ? `; adding it would lift <b>${plural(x.unlock, 'job')}</b> to your ${p.minJob}% threshold` : x.avgLift >= 1 ? `; about +${x.avgLift.toFixed(0)} points on each` : ''}${x.rising ? '; and demand is rising' : ''}.`;
+  const stat = (v, l, t = '') => `<div class="card stat" title="${esc(t)}"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const y = r.years;
+  const cats = [['all', 'All'], ['skills', 'Technical skills'], ...NM.SKILL_CATS.filter((c) => r.items.some((x) => x.cat === c)).map((c) => [c, c])];
+  const lowUse = r.have.filter((x) => x.cat !== 'Qualifications' && x.share < 0.03);
+  return `
+    <div class="perf-controls">
+      <div class="seg" title="How postings count">${[['fit', 'Weighted by fit'], ['equal', 'All postings equally'], ['matches', 'Only my matches']].map(([v, l]) => `<button data-act="perf-mode" data-v="${v}" class="${PERF.mode === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${HOME() ? `<div class="seg">${[['all', 'Everywhere'], ['home', HOME_LABEL()]].map(([v, l]) => `<button data-act="perf-scope" data-v="${v}" class="${PERF.scope === v ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>` : ''}
+      <select class="select" data-act="perf-cat" aria-label="Category">${cats.map(([v, l]) => `<option value="${esc(v)}" ${PERF.cat === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    </div>
+    <div class="stat-row">
+      ${stat(r.n.toLocaleString(), 'postings read in full', 'Saved jobs with their posting text, plus the curated list')}
+      ${stat(pct(r.coverage), 'of the skill demand you cover', 'Importance of the skills you have, out of all the technical skills these postings ask for')}
+      ${stat(r.have.filter((x) => x.cat !== 'Qualifications').length, 'in-demand skills you have')}
+      ${stat(r.missing.filter((x) => x.cat !== 'Qualifications' && x.share >= 0.05).length, 'gaps asked in 5%+ of postings')}
+      ${y.meet != null ? stat(pct(y.meet), `of postings fit your ${y.mine} years`, `Of ${y.asked} postings that state years of experience`) : ''}
+    </div>
+    ${nextSkills.length ? `<div class="card perf-next"><h3>${ic('spark')} Focus next</h3><ol>${nextSkills.map((x) => `<li><b>${esc(x.name)}</b>: ${why(x)}</li>`).join('')}${nextQual ? `<li><b>${esc(nextQual.name)}</b> (qualification): ${why(nextQual)}</li>` : ''}</ol>
+      <div class="muted small">Already have one of these? Click <b>I have it</b> so it counts in your matches${SERVER ? ' and searches' : ''}.</div></div>` : ''}
+    <div class="perf-grid">
+      <div class="card perf-col"><h3>${ic('x')} Skills &amp; qualifications to develop <span class="muted small">(${miss.length})</span></h3><div class="muted small perf-sub">Not in your profile, most important first.</div>${list(miss, 'missing')}</div>
+      <div class="card perf-col"><h3>${ic('check')} Your strengths <span class="muted small">(${have.length})</span></h3><div class="muted small perf-sub">In your profile, ranked by how much employers want them. Lead your CV with the top ones.</div>${list(have, 'have')}
+        ${lowUse.length || r.unused.length ? `<div class="k" style="margin-top:12px">Rarely asked for</div><div class="muted small">${esc([...lowUse.map((x) => x.name), ...r.unused].join(', '))}: in under 3% of these postings. Keep them on your CV, but don't lead with them.</div>` : ''}</div>
+    </div>
+    ${y.asked ? `<div class="ins-grid" style="margin-top:14px"><div class="card ref-card"><h3>Years of experience asked</h3>${barsHtml(y.buckets)}<div class="muted small" style="margin-top:8px">${y.mine != null ? `You have ${y.mine} years. ` : 'Add your years of experience in My profile to compare. '}${y.asked} of ${r.n} postings state a number.</div></div>
+      <div class="card ref-card"><h3>Degree asked</h3>${barsHtml(["Bachelor's degree", "Master's degree", 'PhD'].map((d) => [d, r.items.find((x) => x.name === d)?.n || 0]))}<div class="muted small" style="margin-top:8px">Counts postings that name each degree. When several are named, the lowest is treated as required and the rest as a plus.</div></div></div>` : ''}
+    <p class="muted small" style="margin-top:14px">Importance = share of postings that ask for it, counting required skills fully, nice-to-haves at half and company blurbs at a third${PERF.mode === 'fit' ? ', with postings that fit you better counting more (none are left out)' : ''}. Click a row for the postings and companies behind it.</p>`;
+}
+function perfAddToProfile(name, qual) {
+  const p = { ...PROFILE() }; const k = qual ? 'quals' : 'skills';
+  if (p[k].some((x) => x.toLowerCase() === name.toLowerCase())) return;
+  p[k] = [...p[k], name]; S.profile = p; saveStore(); rebuildCompanies(); updateCounts();
+  toast(`Added ${name} to your ${qual ? 'qualifications' : 'skills'}`, { label: 'Undo', fn: () => { S.profile = { ...PROFILE(), [k]: PROFILE()[k].filter((x) => x !== name) }; saveStore(); rebuildCompanies(); updateCounts(); renderPerformance(); } });
+  renderPerformance();
+}
+
+/* ======================================================================
    SETTINGS, BACKUP, MIGRATION
    ====================================================================== */
 function applyTheme() {
@@ -1934,7 +2042,7 @@ let TAB = 'companies';
 const PAGE_TITLES = {
   inbox: ['Inbox', 'New matches and what needs you today'], companies: ['Companies', 'Every employer in your database, ranked for you'],
   jobs: ['Jobs', 'Openings from company job boards and LinkedIn'], tracker: ['Tracker', 'Your applications, follow-ups and saved jobs'],
-  discover: ['Discover', 'Find companies that aren’t in the database yet'], insights: ['Insights', 'The market at a glance'], profile: ['My profile', 'What Find Nemo looks for on your behalf'],
+  discover: ['Discover', 'Find companies that aren’t in the database yet'], insights: ['Insights', 'The market at a glance'], performance: ['Performance', 'The skills employers ask for: your strengths, and what to build next'], profile: ['My profile', 'What Find Nemo looks for on your behalf'],
 };
 // the highlight behind the active sidebar item slides to it
 function moveTabIndicator() {
@@ -1952,7 +2060,7 @@ function switchTab(t, push = true) {
     const [title, sub] = PAGE_TITLES[t] || ['Find Nemo', '']; $('#pageTitle').textContent = title; $('#pageSub').textContent = sub;
     document.title = `${title} · Find Nemo`;
     SEL_KEY = null;
-    if (t === 'inbox') renderInbox(); else if (t === 'jobs') { renderServerJobsPanel(); renderLiSuggestions(); renderJobs(); } else if (t === 'tracker') renderTracker(); else if (t === 'profile') renderProfileTab(); else if (t === 'insights') renderInsights(); else if (t === 'companies') renderCompanies(); else if (t === 'discover') renderDiscoverFeed();
+    if (t === 'inbox') renderInbox(); else if (t === 'jobs') { renderServerJobsPanel(); renderLiSuggestions(); renderJobs(); } else if (t === 'tracker') renderTracker(); else if (t === 'profile') renderProfileTab(); else if (t === 'insights') renderInsights(); else if (t === 'performance') renderPerformance(); else if (t === 'companies') renderCompanies(); else if (t === 'discover') renderDiscoverFeed();
     if (push && location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
     moveTabIndicator();
     if (changed) { window.scrollTo(0, 0); animateIn($('#tab-' + t)); if (t === 'inbox') countUp($('#inboxOut')); }
@@ -2054,6 +2162,11 @@ document.addEventListener('click', async (e) => {
       if (DRAWER_JOB === k) { const jj = findJob(k); if (jj) renderJobDrawer(jj, true); } else if (TAB === 'inbox') renderInbox();
       break;
     }
+    case 'perf-open': if (e.target.closest('a,button')) break; PERF.open = PERF.open === el.dataset.k ? '' : el.dataset.k; renderPerformance(); break;
+    case 'perf-have': perfAddToProfile(el.dataset.k, !!el.dataset.q); break;
+    case 'perf-mode': PERF.mode = el.dataset.v; renderPerformance(); break;
+    case 'perf-scope': PERF.scope = el.dataset.v; renderPerformance(); break;
+    case 'perf-more': PERF.more[el.dataset.k] = true; renderPerformance(); break;
     case 'ins': INS_CUR = el.dataset.k; if (el.dataset.go) switchTab(el.dataset.go); else renderInsights(); break;
     case 'see-matches': F.sort = 'match'; $('#sortSel').value = 'match'; F.sel = {}; sel('flags').add('Matches my profile'); persistUi(); switchTab('companies'); break;
     case 'see-job-matches': $('#jobMatch').checked = true; switchTab('jobs'); break;
@@ -2086,18 +2199,19 @@ document.addEventListener('change', (e) => {
     if (!j && el.value) { const a = SAVED?.jobs[k]?.job || {}; j = S.savedJobs[k] = { key: k, title: a.title, company: a.company, companyId: a.companyId, location: a.location, url: a.url, scope: a.scope, savedAt: today() }; }
     if (j) { j.status = el.value || 'To apply'; if (j.status === 'Applied' && !j.appliedAt) j.appliedAt = today(); saveStore(); updateCounts(); if (TAB === 'tracker') renderSavedJobs(); else if (TAB === 'inbox') renderInbox(); if (DRAWER_JOB === k) { const jj = findJob(k); if (jj) renderJobDrawer(jj, true); } }
   }
+  else if (el.dataset.act === 'perf-cat') { PERF.cat = el.value; PERF.more = { missing: false, have: false }; renderPerformance(); }
   else if (el.dataset.act === 'track-field' && el.type === 'date') { setTrack(el.dataset.id, { followUp: el.value }); }
 });
 const saveTrackField = debounce((el) => setTrack(el.dataset.id, { [el.dataset.f]: el.value }), 400);
 const saveJobNote = debounce((el) => { const j = S.savedJobs[el.dataset.key]; if (j) { j.notes = el.value; saveStore(); } }, 400);
 document.addEventListener('input', (e) => { if (e.target.dataset.act === 'track-field' && e.target.type !== 'date') saveTrackField(e.target); if (e.target.dataset.act === 'job-note') saveJobNote(e.target); });
-const TAB_KEYS = ['inbox', 'companies', 'jobs', 'tracker', 'discover', 'insights', 'profile'];
+const TAB_KEYS = ['inbox', 'companies', 'jobs', 'tracker', 'discover', 'insights', 'performance', 'profile'];
 function openShortcuts() {
   const row = (keys, what) => `<div class="mini-row"><span>${what}</span><span>${keys.map((k) => `<kbd class="k">${k}</kbd>`).join(' ')}</span></div>`;
   openModal('Keyboard shortcuts', `<div class="small">
     ${row(['Ctrl', 'K'], 'Command palette: jump anywhere, find any company or job')}${row(['/'], 'Search companies')}${row(['j', 'k'], 'Next / previous job (Inbox, Jobs, and inside the job panel)')}${row(['o', 'Enter'], 'Open the selected job')}
     ${row(['s'], 'Save / unsave the selected job')}${row(['a'], 'Mark the selected job as applied')}${row(['d'], 'Dismiss the selected job')}
-    ${row(['1', '…', '7'], 'Inbox, Companies, Jobs, Tracker, Discover, Insights, Profile')}${row(['Esc'], 'Close a panel')}${row(['?'], 'This list')}</div>`, '<button class="btn primary" data-close-modal>Got it</button>');
+    ${row(['1', '…', '8'], 'Inbox, Companies, Jobs, Tracker, Discover, Insights, Performance, Profile')}${row(['Esc'], 'Close a panel')}${row(['?'], 'This list')}</div>`, '<button class="btn primary" data-close-modal>Got it</button>');
 }
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); cmdkOpen() ? closeCmdk() : openCmdk(); return; }
@@ -2113,7 +2227,7 @@ document.addEventListener('keydown', (e) => {
   if ($('#modal').classList.contains('open')) return;
   if (e.key === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
   if (e.key === '?') { e.preventDefault(); openShortcuts(); return; }
-  if (/^[1-7]$/.test(e.key)) { switchTab(TAB_KEYS[+e.key - 1]); return; }
+  if (/^[1-8]$/.test(e.key)) { switchTab(TAB_KEYS[+e.key - 1]); return; }
   if (e.key === 'Enter' && document.activeElement?.classList.contains('ccard')) { openCompany(document.activeElement.dataset.id); return; }
   const jobDrawer = DRAWER_JOB && $('#drawer').classList.contains('open');
   if (!['inbox', 'jobs'].includes(TAB) && !jobDrawer) return;
